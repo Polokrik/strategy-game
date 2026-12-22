@@ -12,8 +12,16 @@ import {
   playerAttack,
   serialize,
   targetsOf,
+  LORE_MAX,
+  holdChance,
+  learn,
+  loreCost,
+  loreOf,
+  powerOf,
+  settleRaid,
   winChance,
 } from "./rules";
+import { battleFor, contextOf, defenseContext, foeHandicap, startingForces } from "./battle";
 import { REGIONS, THEATRE, regionsOf, societies, troopsOf } from "./state";
 
 describe("calendrier", () => {
@@ -139,7 +147,7 @@ describe("partie", () => {
       }
     }
     expect(w.turn).toBeGreaterThan(0);
-    for (const id of Object.keys(w.troops)) if (w.owner[id] === null) expect(w.troops[id]).toBeLessThanOrEqual(capacityOf(id));
+    for (const id of Object.keys(w.troops)) if (w.owner[id] === null) expect(w.troops[id]).toBeLessThanOrEqual(capacityOf(w, id));
   });
   it("est reproductible : même graine et mêmes ordres, même histoire, y compris après sauvegarde", () => {
     const play = (reload: boolean) => {
@@ -154,10 +162,104 @@ describe("partie", () => {
     };
     expect(play(true)).toBe(play(false));
   });
-  it("refuse une sauvegarde d'une autre version", () => {
+  it("refuse une version inconnue, reprend la version 1", () => {
     const w = newWorld("armorique", 1);
-    expect(deserialize(serialize(w))).not.toBeNull();
+    expect(deserialize(serialize(w))).toEqual(w);
     expect(deserialize(serialize({ ...w, version: 0 as never }))).toBeNull();
     expect(deserialize("n'importe quoi")).toBeNull();
+    const { spent: _s, lore: _l, raids: _r, ...old } = w;
+    const back = deserialize(JSON.stringify({ ...old, version: 1 }))!;
+    expect(back.owner).toEqual(w.owner);
+    expect(powerOf(back, back.player)).toBe(1);
+    endTurn(back);
+    expect(back.turn).toBe(1);
+  });
+  it("une armée victorieuse se repose : on ne conquiert pas le monde en un tour", () => {
+    const w = newWorld("massif-central", 5);
+    const first = targetsOf(w, w.player)[0];
+    playerAttack(w, first, available(w, w.player), true);
+    expect(available(w, w.player)).toBe(0);
+    expect(targetsOf(w, w.player).some((id) => canAttack(w, w.player, id, 1))).toBe(false);
+    endTurn(w);
+    while (w.raids.length) settleRaid(w, true);
+    expect(available(w, w.player)).toBeGreaterThan(0);
+  });
+});
+
+describe("savoirs", () => {
+  it("rapportent des points à chaque tour, et coûtent de plus en plus cher", () => {
+    const w = newWorld("bassin-parisien", 2);
+    expect(learn(w, w.player, "tools")).toBe(false);
+    loreOf(w, w.player).points = loreCost(0);
+    expect(learn(w, w.player, "tools")).toBe(true);
+    expect(loreOf(w, w.player)).toMatchObject({ points: 0, tools: 1 });
+    expect(loreCost(1)).toBeGreaterThan(loreCost(0));
+    endTurn(w);
+    expect(loreOf(w, w.player).points).toBeGreaterThan(0);
+  });
+  it("changent vraiment les règles : puissance et capacité", () => {
+    const w = newWorld("bassin-parisien", 2);
+    const cap = capacityOf(w, w.player);
+    Object.assign(loreOf(w, w.player), { fields: 2, tools: 2 });
+    expect(capacityOf(w, w.player)).toBeGreaterThan(cap);
+    expect(powerOf(w, w.player)).toBeCloseTo(1.3);
+  });
+  it("ont un plafond, et les autres peuples apprennent aussi", () => {
+    const w = newWorld("armorique", 4);
+    Object.assign(loreOf(w, w.player), { points: 999, tools: LORE_MAX });
+    expect(learn(w, w.player, "tools")).toBe(false);
+    for (let i = 0; i < 12; i++) endTurn(w);
+    const rival = w.rivals.find((r) => regionsOf(w, r).length > 0)!;
+    const l = loreOf(w, rival);
+    expect(l.fields + l.tools + l.council).toBeGreaterThan(0);
+  });
+});
+
+describe("attaques contre le joueur", () => {
+  /** une partie où un rival voisin, bien plus fort, va attaquer */
+  const raided = () => {
+    for (let seed = 1; seed < 200; seed++) {
+      const w = newWorld("bassin-parisien", seed);
+      w.owner["val-de-loire"] = w.rivals[0];
+      w.troops["val-de-loire"] = 300;
+      w.troops["bassin-parisien"] = 10;
+      endTurn(w);
+      if (w.raids.length) return w;
+    }
+    throw new Error("aucune attaque");
+  };
+  it("attendent sa réponse, et bloquent ses propres attaques tant qu'il n'a pas tranché", () => {
+    const w = raided();
+    expect(w.owner["bassin-parisien"]).toBe(w.player);
+    expect(targetsOf(w, w.player).some((id) => canAttack(w, w.player, id, 1))).toBe(false);
+    expect(holdChance(w, w.raids[0])).toBeLessThan(0.5);
+  });
+  it("une défense gagnée garde la région, une défense perdue la donne", () => {
+    const w = raided();
+    settleRaid(w, true);
+    expect(w.owner["bassin-parisien"]).toBe(w.player);
+    const l = raided();
+    settleRaid(l, false);
+    expect(l.owner["bassin-parisien"]).not.toBe(l.player);
+    expect(l.status).toBe("lost"); // c'était sa seule région
+  });
+  it("sans réponse, le tour suivant les résout tout seul", () => {
+    const w = raided();
+    endTurn(w);
+    expect(w.raids.every((r) => w.owner[r.target] === w.player)).toBe(true);
+  });
+});
+
+describe("batailles du monde", () => {
+  it("traduisent le rapport de forces, dans les deux sens", () => {
+    expect(startingForces(4).player).toBeGreaterThan(startingForces(4).foe);
+    expect(startingForces(1).player).toBe(startingForces(1).foe);
+    expect(foeHandicap(0.5)).toBeGreaterThan(foeHandicap(2));
+  });
+  it("donnent un niveau jouable, en attaque comme en défense", () => {
+    const w = newWorld("bassin-parisien", 3);
+    const a = battleFor(contextOf(w, "val-de-loire", 40)).build();
+    const d = battleFor(defenseContext(w, { attacker: w.rivals[0], target: "bassin-parisien", sent: 60 })).build();
+    for (const s of [a, d]) expect(new Set(s.bases.map((b) => b.owner)).size).toBe(3);
   });
 });

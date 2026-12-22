@@ -1,0 +1,46 @@
+<!doctype html>
+<body style="margin:0;background:#2d7ba4"><canvas id="c" width="1500" height="900"></canvas>
+<script type="module">
+import "@fontsource/pixelify-sans/700.css";
+import * as S from "/src/sprites.ts";
+import { OWNER } from "/src/theme.ts";
+import { LEVELS } from "/src/engine/level.ts";
+import { drawBattle } from "/src/render.ts";
+import { Fx } from "/src/fx.ts";
+import { orient } from "/src/engine/orient.ts";
+import { send, step } from "/src/engine/sim.ts";
+const c = document.getElementById("c"), g = c.getContext("2d");
+await document.fonts.load('700 20px "Pixelify Sans"');
+const q = new URLSearchParams(location.search);
+if (q.get("view") === "battle") {
+  const s = LEVELS[Number(q.get("n") ?? 3)].build();
+  if (q.get("wide")) orient(s, true);
+  s.bases[3].owner = 1; s.bases[6].owner = 2; s.bases[8].owner = 3; s.bases[10] && (s.bases[10].owner = 4);
+  const me = s.bases.find(b => b.owner === 1 && b.capacity === 60);
+  me.troops = 48;
+  const fx = new Fx();
+  const wide = s.size.w > s.size.h;
+  c.width = wide ? 1440 : 780; c.height = wide ? 900 : 1300;
+  const k = Math.min(c.width / s.size.w, c.height / s.size.h) * 0.96;
+  const view = { w: c.width, h: c.height, scale: k, offX: (c.width - s.size.w * k) / 2, offY: (c.height - s.size.h * k) / 2 };
+  s.speedMul[1] = q.get("era") ? 1.3 : 1; if (q.get("era")) { s.defenseMul[1] = 1.25; s.attackMul[1] = 1.25; }
+  drawBattle(g, view, s, fx, 1, null);
+  const n1 = s.links[me.id][0];
+  send(s, me.id, n1, 1, 0.8);
+  for (const o of [2,3,4]) { const b = s.bases.find(b => b.owner === o); if (b) { b.troops = 40; send(s, b.id, s.links[b.id][0], o, 0.7); } }
+  let t = 1; for (let i = 0; i < 50; i++) { step(s, 1/60); t += 1/60; drawBattle(g, view, s, fx, t, null); }
+  const src = s.bases.filter(b => b.owner === 1);
+  const to = s.bases[s.links[src[0].id].find(i => s.bases[i].owner !== 1)];
+  fx.burst(to.x, to.y, ["#ffc83d", "#fff"], 20, 30); fx.ring(to.x, to.y, "#fff"); fx.float(to.x, to.y - 10, "PRIS !", "#ffc83d", 7); fx.update(0.15);
+  drawBattle(g, view, s, fx, t, { sources: src, routes: [[[src[0].x, src[0].y], [to.x, to.y]]], to, x: 0, y: 0, sent: 14, force: 14 }, s.bases.filter(b=>b.owner===1).map((b,i)=>({id:b.id, flagged:i>0, active:i>0})));
+} else {
+  g.imageSmoothingEnabled = false;
+  let x = 60;
+  for (const o of [null, 1, 2, 3, 4]) { let y = 150; for (const l of [1, 2, 3]) { S.blit(g, S.building(l, o ? OWNER[o] : null, 0), x + 60, y, 4); y += 150; } x += 150; }
+  x = 60; for (let f = 0; f < 4; f++) { S.blit(g, S.minion(OWNER[1], f), x, 560, 6); x += 90; }
+  for (let f = 0; f < 2; f++) { S.blit(g, S.rider(OWNER[1], f), x + 20, 560, 6); x += 130; }
+  S.blit(g, S.cannon(OWNER[1]), x + 30, 560, 6); S.blit(g, S.banner(OWNER[1], 0), x + 130, 560, 6); S.blit(g, S.shield(OWNER[1]), x + 210, 560, 6); S.blit(g, S.crown(), x + 290, 560, 6); S.blit(g, S.ship(), x + 390, 560, 6);S.blit(g, S.gull(0), x + 490, 560, 6);
+  x = 60; for (const k of Object.keys(S.DECOR)) { S.blit(g, S.DECOR[k].img(), x + 40, 720, 6); x += 140; }
+}
+window.ready = true;
+</script></body>

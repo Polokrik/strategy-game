@@ -1,10 +1,15 @@
-import { PROVINCES, tierOf } from "./france";
-import { CROWN } from "./france";
+import { t } from "../i18n";
+import { CROWN, tierOf } from "./france";
+import { provinceName } from "./names";
 import { type CampaignState, type Mission, type MissionKind, type TurnEvent, draw, provincesOf, targets } from "./state";
 
 /** Missions actives en même temps. */
 export const ACTIVE_MISSIONS = 3;
 const KINDS: MissionKind[] = ["take", "hold", "defend", "fast", "fortress"];
+
+/** Énoncé d'une mission, dans la langue courante (jamais enregistré dans la partie). */
+export const missionText = (m: Pick<Mission, "kind" | "target" | "n">): string =>
+  t(`mission.${m.kind}`, { name: m.target ? provinceName(m.target) : "", n: m.n ?? 0 });
 
 function make(c: CampaignState, kind: MissionKind): Omit<Mission, "id"> | null {
   const base = { progress: 0, since: c.turn };
@@ -14,18 +19,18 @@ function make(c: CampaignState, kind: MissionKind): Omit<Mission, "id"> | null {
       const options = targets(c).filter((id) => !taken.has(id));
       if (options.length === 0) return null;
       const target = options[Math.floor(draw(c) * options.length)];
-      return { ...base, kind, target, text: `Prends ${PROVINCES[target].name}`, reward: 30 + 20 * tierOf(target), expires: c.turn + 8 };
+      return { ...base, kind, target, reward: 30 + 20 * tierOf(target), expires: c.turn + 8 };
     }
     case "hold": {
       const n = provincesOf(c, CROWN).length + 2;
-      return { ...base, kind, n, text: `Tiens ${n} provinces`, reward: 40 + 6 * n, expires: c.turn + 10 };
+      return { ...base, kind, n, reward: 40 + 6 * n, expires: c.turn + 10 };
     }
     case "defend":
-      return { ...base, kind, n: 1, text: "Défends en personne une province menacée", reward: 45, expires: c.turn + 10 };
+      return { ...base, kind, n: 1, reward: 45, expires: c.turn + 10 };
     case "fast":
-      return { ...base, kind, text: "Gagne une bataille en moins de 90 secondes", reward: 40, expires: c.turn + 10 };
+      return { ...base, kind, reward: 40, expires: c.turn + 10 };
     case "fortress":
-      return { ...base, kind, n: 2, text: "Construis 2 forteresses", reward: 30, expires: c.turn + 10 };
+      return { ...base, kind, n: 2, reward: 30, expires: c.turn + 10 };
   }
 }
 

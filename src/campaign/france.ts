@@ -1,5 +1,6 @@
 import { AGGRESSIVE, DEFENSIVE, OPPORTUNIST, type Personality } from "../engine/ai";
 import geo from "../data/france.json";
+import type { Both } from "../i18n";
 
 /**
  * Données de la campagne « histoire de France ». La géométrie vient de src/data/france.json (générée par
@@ -10,9 +11,6 @@ import geo from "../data/france.json";
 
 export type ProvinceId = string;
 export type FactionId = "crown" | "plantagenets" | "flandre" | "empire" | "toulouse" | "bourgogne" | "champagne" | "neutral";
-
-/** Accorde le verbe avec un nom de camp : « Les Plantagenêts attaquent », « Le comté de Flandre attaque ». */
-export const agree = (name: string, singular: string, plural: string): string => (name.startsWith("Les ") ? plural : singular);
 
 export const CROWN: FactionId = "crown";
 export const NEUTRAL_FACTION: FactionId = "neutral";
@@ -81,12 +79,11 @@ export const HISTORY: Record<ProvinceId, History> = {
 
 export interface Faction {
   id: FactionId;
-  name: string;
   personality: Personality;
   /** multiplicateur de production de ses troupes en bataille : le réglage de difficulté */
   handicap: number;
-  /** manière de se battre, affichée au joueur */
-  style: "agressifs" | "défensifs" | "opportunistes";
+  /** manière de se battre, affichée au joueur (STYLE_NAMES dans names.ts) */
+  style: "aggressive" | "defensive" | "opportunist";
   /** probabilité d'attaquer à chaque tour */
   aggression: number;
   /** poids supplémentaire des cibles qui appartiennent à la Couronne */
@@ -94,14 +91,14 @@ export interface Faction {
 }
 
 export const FACTIONS: Record<FactionId, Faction> = {
-  crown: { id: "crown", name: "La Couronne", personality: DEFENSIVE, style: "défensifs", handicap: 1, aggression: 0, hostility: 0 },
-  plantagenets: { id: "plantagenets", name: "Les Plantagenêts", personality: AGGRESSIVE, style: "agressifs", handicap: 0.6, aggression: 0.5, hostility: 3 },
-  flandre: { id: "flandre", name: "Le comté de Flandre", personality: OPPORTUNIST, style: "opportunistes", handicap: 0.6, aggression: 0.35, hostility: 1 },
-  empire: { id: "empire", name: "Le Saint-Empire", personality: DEFENSIVE, style: "défensifs", handicap: 0.6, aggression: 0.3, hostility: 0 },
-  toulouse: { id: "toulouse", name: "Le comté de Toulouse", personality: OPPORTUNIST, style: "opportunistes", handicap: 0.6, aggression: 0.3, hostility: 0 },
-  bourgogne: { id: "bourgogne", name: "Le duché de Bourgogne", personality: DEFENSIVE, style: "défensifs", handicap: 0.6, aggression: 0.25, hostility: 1 },
-  champagne: { id: "champagne", name: "Le comté de Champagne", personality: DEFENSIVE, style: "défensifs", handicap: 0.6, aggression: 0.25, hostility: 0 },
-  neutral: { id: "neutral", name: "Terres indépendantes", personality: DEFENSIVE, style: "défensifs", handicap: 0.5, aggression: 0, hostility: 0 },
+  crown: { id: "crown", personality: DEFENSIVE, style: "defensive", handicap: 1, aggression: 0, hostility: 0 },
+  plantagenets: { id: "plantagenets", personality: AGGRESSIVE, style: "aggressive", handicap: 0.6, aggression: 0.5, hostility: 3 },
+  flandre: { id: "flandre", personality: OPPORTUNIST, style: "opportunist", handicap: 0.6, aggression: 0.35, hostility: 1 },
+  empire: { id: "empire", personality: DEFENSIVE, style: "defensive", handicap: 0.6, aggression: 0.3, hostility: 0 },
+  toulouse: { id: "toulouse", personality: OPPORTUNIST, style: "opportunist", handicap: 0.6, aggression: 0.3, hostility: 0 },
+  bourgogne: { id: "bourgogne", personality: DEFENSIVE, style: "defensive", handicap: 0.6, aggression: 0.25, hostility: 1 },
+  champagne: { id: "champagne", personality: DEFENSIVE, style: "defensive", handicap: 0.6, aggression: 0.25, hostility: 0 },
+  neutral: { id: "neutral", personality: DEFENSIVE, style: "defensive", handicap: 0.5, aggression: 0, hostility: 0 },
 };
 
 /** Les camps adverses, dans l'ordre où ils jouent. */
@@ -139,12 +136,12 @@ export const START_OWNERS: Record<ProvinceId, FactionId> = {
 
 export interface Scenario {
   id: string;
-  title: string;
+  title: Both;
   /** libellé court pour le sélecteur */
-  short: string;
+  short: Both;
   /** le joueur choisit sa province de départ ; la Couronne d'origine devient indépendante */
   custom?: boolean;
-  blurb: string;
+  blurb: Both;
   /** provinces à détenir pour gagner, ou toutes */
   goal: ProvinceId[] | "all";
   startYear: number;
@@ -157,9 +154,12 @@ export interface Scenario {
 export const SCENARIOS: Scenario[] = [
   {
     id: "philippe-auguste",
-    title: "Les conquêtes de Philippe Auguste",
-    short: "Philippe Auguste",
-    blurb: "1180. Le domaine royal tient dans trois provinces ; l'empire Plantagenêt en tient neuf. Prends la Normandie, l'Anjou-Touraine, le Maine, le Poitou et la Picardie.",
+    title: { fr: "Les conquêtes de Philippe Auguste", en: "The Conquests of Philip Augustus" },
+    short: { fr: "Philippe Auguste", en: "Philip Augustus" },
+    blurb: {
+      fr: "1180. Le domaine royal tient dans trois provinces ; l'empire Plantagenêt en tient neuf. Prends la Normandie, l'Anjou-Touraine, le Maine, le Poitou et la Picardie.",
+      en: "1180. The royal domain is three provinces wide; the Plantagenet empire holds nine. Take Normandy, Anjou-Touraine, Maine, Poitou and Picardy.",
+    },
     goal: ["normandie", "anjou-touraine", "maine", "poitou", "picardie"],
     startYear: 1180,
     yearsPerTurn: 3,
@@ -167,9 +167,12 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     id: "la-france-se-fait",
-    title: "La France se fait",
-    short: "La France se fait",
-    blurb: "1180. Reconstruis le royaume province après province, jusqu'à la Corse. Longue campagne : plusieurs sessions.",
+    title: { fr: "La France se fait", en: "The Making of France" },
+    short: { fr: "La France se fait", en: "Making of France" },
+    blurb: {
+      fr: "1180. Reconstruis le royaume province après province, jusqu'à la Corse. Longue campagne : plusieurs sessions.",
+      en: "1180. Rebuild the kingdom province after province, all the way to Corsica. A long campaign, over several sessions.",
+    },
     goal: "all",
     startYear: 1180,
     yearsPerTurn: 3,
@@ -177,10 +180,13 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     id: "fais-ton-histoire",
-    title: "Fais ton histoire",
-    short: "Fais ton histoire",
+    title: { fr: "Fais ton histoire", en: "Make Your Own History" },
+    short: { fr: "Fais ton histoire", en: "Your own history" },
     custom: true,
-    blurb: "Choisis la province où tout commence, seul contre tous les autres camps, et conquiers le reste de la France.",
+    blurb: {
+      fr: "Choisis la province où tout commence, seul contre tous les autres camps, et conquiers le reste de la France.",
+      en: "Choose the province where it all begins, alone against every other side, and conquer the rest of France.",
+    },
     goal: "all",
     startYear: 1180,
     yearsPerTurn: 3,

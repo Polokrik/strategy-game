@@ -26,7 +26,6 @@ export type MissionKind = "take" | "hold" | "defend" | "fast" | "fortress";
 export interface Mission {
   id: number;
   kind: MissionKind;
-  text: string;
   reward: number;
   /** province visée (take) */
   target?: ProvinceId;
@@ -76,7 +75,7 @@ export interface CampaignState {
   owner: Record<ProvinceId, FactionId>;
   /** graine du hasard de la campagne, avancée à chaque tirage (la partie est reproductible) */
   seed: number;
-  /** multiplicateur de la résistance adverse : 0,8 facile, 1 normal, 1,2 difficile */
+  /** multiplicateur de la résistance adverse, de 0,8 (Zen) à 1,8 (Cruel) */
   difficulty?: number;
   status: "playing" | "won" | "lost";
   /** chronique : les derniers événements, du plus ancien au plus récent */
@@ -114,10 +113,10 @@ export const yearOf = (c: CampaignState): number => {
 
 /** Les époques, par taille du royaume : chacune apporte un avantage en bataille. */
 export const ERAS = [
-  { from: 0, name: "Domaine royal", perk: "" },
-  { from: 6, name: "Royaume", perk: "Cavalerie : vos troupes avancent plus vite." },
-  { from: 12, name: "Grand royaume", perk: "Arbalétriers : vos territoires résistent mieux aux assauts." },
-  { from: 20, name: "France", perk: "Artillerie : vos assauts frappent plus fort." },
+  { from: 0, name: "era.0", perk: "era.0.perk" },
+  { from: 6, name: "era.1", perk: "era.1.perk" },
+  { from: 12, name: "era.2", perk: "era.2.perk" },
+  { from: 20, name: "era.3", perk: "era.3.perk" },
 ] as const;
 export const CAVALRY_SPEED = 1.3;
 export const CROSSBOW_DEFENSE = 1.25;
@@ -155,7 +154,6 @@ export const threatsOnCrown = (c: CampaignState): Threat[] => c.threats.filter((
 
 export const incomeOf = (c: CampaignState): number => provincesOf(c, CROWN).reduce((n, id) => n + INCOME[tierOf(id)], 0);
 export const fortOf = (c: CampaignState, id: ProvinceId): number => c.fort[id] ?? 0;
-/** Coût du prochain niveau de forteresse, ou null au maximum. */
 /** Prix de la prochaine case de renforts automatiques ; null une fois le maximum atteint. */
 export const AUTO_SLOT_COST = [30, 50, 80] as const;
 export const autoSlotCost = (c: CampaignState): number | null => AUTO_SLOT_COST[c.autoSlots] ?? null;
@@ -164,6 +162,7 @@ export const canBuyAutoSlot = (c: CampaignState): boolean => {
   return c.status === "playing" && cost !== null && c.gold >= cost;
 };
 
+/** Coût du prochain niveau de forteresse, ou null au maximum. */
 export const fortCost = (c: CampaignState, id: ProvinceId): number | null => FORT_COST[fortOf(c, id)] ?? null;
 export const canFortify = (c: CampaignState, id: ProvinceId): boolean => {
   const cost = fortCost(c, id);

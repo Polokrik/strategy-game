@@ -38,6 +38,7 @@ export function createState(bases: Omit<Base, "id">[], edges?: Edge[]): GameStat
   return {
     bases: nodes,
     links,
+    size: { w: 100, h: 160 },
     shapes: [],
     seaLinks: [],
     squads: [],
@@ -127,7 +128,7 @@ function arrive(s: GameState, base: Base, squad: Squad): void {
   }
   // chaque assaillant vaut `power` défenseurs : l'artillerie l'augmente, les arbalétriers d'en face le réduisent
   const power = (s.attackMul[squad.owner] ?? 1) / (s.defenseMul[base.owner] ?? 1);
-  const hit = { base: base.id, t: s.time, amount: Math.min(base.troops, squad.count * power), by: squad.owner, captured: false };
+  const hit = { base: base.id, t: s.time, amount: Math.min(base.troops, squad.count * power), by: squad.owner, was: base.owner, from: squad.from, captured: false };
   base.troops -= squad.count * power;
   if (base.troops < 0) {
     base.owner = squad.owner;

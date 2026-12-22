@@ -1,32 +1,55 @@
-import { type View, drawSea } from "../render";
+import type { View } from "../render";
+import { drawGulls, drawSea } from "../sea";
+import { type DecorKind, blit, building } from "../sprites";
+import { Terrain } from "../terrain";
 import { FACTION, FONT_BODY, GOLD, INK } from "../theme";
 import type { CampaignState, Threat, TurnEvent } from "./campaign";
 import { type FactionId, MAP, PROVINCES, type ProvinceId } from "./france";
 
 /** Marge autour de la carte, en unités monde (la Corse touche le bord droit). */
-const MARGIN = 4;
-export const CAMPAIGN_WORLD = { w: MAP.width + 2 * MARGIN, h: MAP.height + 2 * MARGIN };
+export const CAMPAIGN_MARGIN = 4;
+export const CAMPAIGN_WORLD = { w: MAP.width + 2 * CAMPAIGN_MARGIN, h: MAP.height + 2 * CAMPAIGN_MARGIN };
 
-type Ring = readonly (readonly [number, number])[];
+/** Pixels d'art par unité : plus fin qu'en bataille, car les provinces sont petites. */
+const RES = 3;
+const PX = 1 / RES;
 
-function trace(ctx: CanvasRenderingContext2D, ring: Ring): void {
-  ring.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-  ctx.closePath();
-}
+/** Le relief de chaque province, à grands traits ; ailleurs, des bois. */
+const RELIEF: Record<string, readonly DecorKind[]> = {
+  savoie: ["peak", "peak", "pine"],
+  dauphine: ["peak", "pine", "peak"],
+  provence: ["hill", "bush", "peak", "bush"],
+  auvergne: ["hill", "peak", "hill", "pine"],
+  "franche-comte": ["hill", "pine", "pine"],
+  alsace: ["pine", "hill"],
+  lorraine: ["pine", "oak", "hill"],
+  gascogne: ["pine", "pine", "peak"],
+  languedoc: ["bush", "hill", "bush", "peak"],
+  corse: ["peak", "pine"],
+  bretagne: ["stones", "bush", "oak"],
+  limousin: ["hill", "oak", "oak"],
+};
 
-function inside(ring: Ring, x: number, y: number): boolean {
-  let c = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-}
+let land: Terrain | null = null;
+const terrain = (): Terrain =>
+  (land ??= new Terrain(
+    MAP.provinces.map((p) => p.shapes),
+    {
+      w: MAP.width,
+      h: MAP.height,
+      res: RES,
+      pad: 7,
+      seed: 12,
+      keepClear: MAP.provinces.map((p) => ({ x: p.x, y: p.y, r: 4.6 })),
+      decor: (i) => ({ kinds: RELIEF[MAP.provinces[i].id] ?? ["oak", "oak", "pine", "bush"], count: 1 + Math.round(MAP.provinces[i].area / 70) }),
+    },
+  ));
+const plotOf = new Map(MAP.provinces.map((p, i) => [p.id, i]));
 
 /** Province sous le point (coordonnées de la carte, sans marge) ; à défaut, la plus proche si le toucher est tout près. */
 export function provinceAt(x: number, y: number): ProvinceId | null {
-  for (const p of MAP.provinces) if (p.shapes.some((ring) => inside(ring, x, y))) return p.id;
+  const hit = terrain().plotAt(x, y);
+  if (hit >= 0) return MAP.provinces[hit].id;
   let best: ProvinceId | null = null;
   let bestD = 4;
   for (const p of MAP.provinces) {
@@ -175,25 +198,6 @@ function verdict(ctx: CanvasRenderingContext2D, id: ProvinceId, won: boolean, to
   ctx.stroke();
 }
 
-/** Petit château : un niveau de forteresse (jusqu'à 3 côte à côte). */
-function fort(ctx: CanvasRenderingContext2D, x: number, y: number, level: number): void {
-  const w = 3.4;
-  const total = level * w + (level - 1) * 0.8;
-  for (let i = 0; i < level; i++) {
-    const cx = x - total / 2 + i * (w + 0.8);
-    ctx.fillStyle = "#b9b2a0";
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    ctx.rect(cx, y - 2.2, w, 2.6);
-    ctx.fill();
-    ctx.stroke();
-    for (const dx of [0, w / 2 - 0.4, w - 0.8]) ctx.fillRect(cx + dx, y - 3.2, 0.8, 1);
-    ctx.fillStyle = INK;
-    ctx.fillRect(cx + w / 2 - 0.35, y - 0.9, 0.7, 1.3);
-  }
-}
-
 /** Ce que la carte affiche en plus de l'état de la campagne. */
 export interface CampaignScene {
   /** propriétaires affichés, si différents de ceux de la campagne (animation de fin de tour) */
@@ -210,69 +214,44 @@ export interface CampaignScene {
 
 export function drawCampaign(ctx: CanvasRenderingContext2D, view: View, c: CampaignState, scene: CampaignScene): void {
   const owner = scene.ownerView ?? c.owner;
-  drawSea(ctx, view.w, view.h);
+  const px = view.scale * PX;
+  drawSea(ctx, view, px, scene.time);
   ctx.save();
   ctx.translate(view.offX, view.offY);
   ctx.scale(view.scale, view.scale);
-  ctx.translate(MARGIN, MARGIN);
+  ctx.translate(CAMPAIGN_MARGIN, CAMPAIGN_MARGIN);
   ctx.lineJoin = "round";
 
-  // écume, ombre portée, puis remplissage et contour
-  ctx.strokeStyle = "rgba(255,255,255,0.85)";
-  ctx.lineWidth = 3;
-  for (const p of MAP.provinces) for (const ring of p.shapes) (ctx.beginPath(), trace(ctx, ring), ctx.stroke());
-  ctx.save();
-  ctx.translate(0, 1.2);
-  ctx.fillStyle = "rgba(43,42,58,0.22)";
-  for (const p of MAP.provinces) for (const ring of p.shapes) (ctx.beginPath(), trace(ctx, ring), ctx.fill());
-  ctx.restore();
+  const t = terrain();
+  t.update(
+    MAP.provinces.map((p) => owner[p.id]),
+    (f) => FACTION[f] ?? FACTION.neutral,
+    scene.time,
+    // la vague de conquête part de la province d'où vient l'attaque
+    () => (scene.anim ? [PROVINCES[scene.anim.event.from].x, PROVINCES[scene.anim.event.from].y] : null),
+  );
+  t.draw(ctx, scene.time);
 
-  for (const p of MAP.provinces) {
-    const tone = FACTION[owner[p.id]] ?? FACTION.neutral;
-    for (const ring of p.shapes) {
-      ctx.beginPath();
-      trace(ctx, ring);
-      ctx.fillStyle = tone.fill;
-      ctx.fill();
-      ctx.strokeStyle = INK;
-      ctx.globalAlpha = 0.6;
-      ctx.lineWidth = 0.45;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  // liaisons maritimes
-  ctx.strokeStyle = "rgba(255,255,255,0.95)";
-  ctx.lineWidth = 0.8;
-  ctx.lineCap = "round";
-  ctx.setLineDash([0.1, 1.8]);
-  ctx.beginPath();
+  // liaisons maritimes : un pointillé de bouées
   for (const [a, b] of MAP.seaLinks) {
-    ctx.moveTo(PROVINCES[a].x, PROVINCES[a].y);
-    ctx.lineTo(PROVINCES[b].x, PROVINCES[b].y);
-  }
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // provinces attaquables : halo doré qui pulse
-  if (c.status === "playing" && !scene.anim) {
-    ctx.strokeStyle = GOLD;
-    ctx.lineWidth = 1.1 + 0.5 * Math.sin(scene.time * 4);
-    for (const id of scene.attackable) for (const ring of PROVINCES[id].shapes) (ctx.beginPath(), trace(ctx, ring), ctx.stroke());
-  }
-  if (scene.selected) {
-    for (const ring of PROVINCES[scene.selected].shapes) {
-      ctx.beginPath();
-      trace(ctx, ring);
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 0.6;
-      ctx.stroke();
+    const A = PROVINCES[a];
+    const B = PROVINCES[b];
+    const len = Math.hypot(B.x - A.x, B.y - A.y);
+    ctx.fillStyle = "#fff";
+    for (let d = 0; d < len; d += 1.8) {
+      const x = A.x + ((B.x - A.x) * d) / len;
+      const y = A.y + ((B.y - A.y) * d) / len;
+      if (t.plotAt(x, y) < 0) ctx.fillRect(x, y, PX * 2, PX * 2);
     }
   }
+
+  // provinces attaquables : liseré doré qui respire
+  if (c.status === "playing" && !scene.anim) {
+    ctx.globalAlpha = 0.72 + 0.28 * Math.sin(scene.time * 4);
+    for (const id of scene.attackable) t.outline(ctx, plotOf.get(id)!, GOLD, 2);
+    ctx.globalAlpha = 1;
+  }
+  if (scene.selected) t.outline(ctx, plotOf.get(scene.selected)!, "#ffffff", 3);
 
   // noms, forteresses, étoile des provinces de l'objectif
   ctx.textAlign = "center";
@@ -290,7 +269,7 @@ export function drawCampaign(ctx: CanvasRenderingContext2D, view: View, c: Campa
       ctx.fillText(line, p.x, y);
     });
     const level = c.fort[p.id] ?? 0;
-    if (level > 0) fort(ctx, p.x, p.y + (lines.length / 2) * 2.7 + 3.4, level);
+    if (level > 0) blit(ctx, building(level as 1 | 2 | 3, FACTION[owner[p.id]] ?? FACTION.neutral, Math.floor(scene.time * 3)), p.x, p.y + (lines.length / 2) * 2.7 + 6.6, level === 3 ? 0.2 : 0.25);
     if (goalSet.has(p.id)) star(ctx, p.x, p.y - 2.7 * (lines.length / 2) - 2, 1.9);
   }
 
@@ -311,4 +290,5 @@ export function drawCampaign(ctx: CanvasRenderingContext2D, view: View, c: Campa
     if (t > 0.55) verdict(ctx, event.target, event.won, good ? "good" : bad ? "bad" : "neutral", Math.min(1, (t - 0.55) / 0.15));
   }
   ctx.restore();
+  drawGulls(ctx, view, px, scene.time);
 }

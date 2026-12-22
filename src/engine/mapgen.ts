@@ -5,9 +5,6 @@ import { type Base, type Edge, type GameState, type OwnerId, NEUTRAL, PLAYER, ty
 export const WORLD_W = 100;
 export const WORLD_H = 160;
 
-/** Part de la cellule de Voronoï réellement dessinée : le reste forme la frontière. */
-const SHRINK = 0.93;
-
 export interface MapSpec {
   seed: number;
   cols: number;
@@ -126,7 +123,7 @@ export function generateMap(spec: MapSpec): GameState {
     const capacity = owner !== NEUTRAL ? 60 : rnd() < 0.3 ? 45 : 30;
     const troops = owner !== NEUTRAL ? 20 : 8 + Math.floor((capacity - 30) / 4) + Math.floor(rnd() * 3);
     bases.push({ x, y, owner, troops, capacity });
-    shapes.push(polygons[i].map(([px, py]): Point => [x + (px - x) * SHRINK, y + (py - y) * SHRINK]));
+    shapes.push(polygons[i].map(([px, py]): Point => [px, py]));
   });
 
   const edges: Edge[] = [];

@@ -45,6 +45,10 @@ export interface Hit {
   t: number;
   amount: number;
   by: OwnerId;
+  /** propriétaire du territoire avant l'assaut */
+  was: OwnerId;
+  /** territoire d'où venait la troupe */
+  from: number;
   captured: boolean;
 }
 
@@ -52,6 +56,8 @@ export interface GameState {
   bases: Base[];
   /** voisins de chaque territoire */
   links: number[][];
+  /** étendue de la carte, pour l'affichage : en hauteur par défaut, en largeur sur grand écran (voir orient.ts) */
+  size: { w: number; h: number };
   /** contour de chaque territoire, pour l'affichage (vide dans les tests) */
   shapes: Point[][];
   /** liaisons maritimes entre îles, pour l'affichage */

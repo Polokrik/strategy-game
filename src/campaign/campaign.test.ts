@@ -4,8 +4,8 @@ import {
   buyAutoSlot,
   ACTIVE_MISSIONS,
   AI_MAX_FORT,
+  RIVAL_LAG,
   type CampaignState,
-  DANGER_LABELS,
   DEFENSE_LOOT,
   FORT_COST,
   FORT_TROOPS,
@@ -202,10 +202,10 @@ describe("attaques du joueur", () => {
     const c = quiet();
     c.threats = [{ attacker: "plantagenets", from: "normandie", target: "berry" }];
     const lost = playDefense(c, c.threats[0], false, 20);
-    expect(lost.lines[0]).toContain("Les Plantagenêts l'emportent malgré ta défense");
+    expect(lost.lines[0]).toContain("les Plantagenêts l'emportent malgré ta défense");
     const d = quiet();
     d.threats = [{ attacker: "flandre", from: "picardie", target: "ile-de-france" }];
-    expect(playDefense(d, d.threats[0], false, 20).lines[0]).toContain("Le comté de Flandre l'emporte malgré ta défense");
+    expect(playDefense(d, d.threats[0], false, 20).lines[0]).toContain("le comté de Flandre l'emporte malgré ta défense");
   });
 
   it("la chronique garde les majuscules des noms propres et contracte les articles", () => {
@@ -376,7 +376,7 @@ describe("forteresses", () => {
 
 describe("missions", () => {
   const give = (c: CampaignState, m: Partial<CampaignState["missions"][number]> & Pick<CampaignState["missions"][number], "kind">) => {
-    c.missions.push({ id: c.nextMissionId++, text: m.kind, reward: 50, progress: 0, since: c.turn, expires: c.turn + 8, ...m });
+    c.missions.push({ id: c.nextMissionId++, reward: 50, progress: 0, since: c.turn, expires: c.turn + 8, ...m });
   };
 
   it("« prendre une province » se termine à la conquête et verse la récompense", () => {
@@ -461,7 +461,6 @@ describe("lisibilité", () => {
 
   it("la difficulté se range en 5 niveaux, du plus facile au plus dur", () => {
     expect([1, 0.9, 0.7, 0.5, 0.3, 0.1, 0].map((p) => dangerOf(p))).toEqual([1, 1, 2, 3, 4, 5, 5]);
-    expect(DANGER_LABELS).toHaveLength(5);
   });
 });
 
@@ -629,11 +628,21 @@ describe("époques et date", () => {
     const t = targets(c)[0];
     c.reach = 12;
     let s = battleLevel(c, t).build();
-    expect(Object.values(s.defenseMul)).toEqual([1.25]);
-    expect(Object.values(s.attackMul)).toEqual([]);
+    expect(s.defenseMul[1]).toBe(1.25);
+    expect(s.attackMul[1]).toBeUndefined();
     c.reach = 20;
     s = battleLevel(c, t).build();
-    expect(Object.values(s.speedMul)).toEqual([1.3]);
-    expect(Object.values(s.attackMul)).toEqual([1.25]);
+    expect(s.speedMul[1]).toBe(1.3);
+    expect(s.attackMul[1]).toBe(1.25);
+  });
+
+  it("les adversaires s'équipent à leur tour, avec un retard", () => {
+    const c = quiet();
+    const t = targets(c)[0];
+    c.reach = 6;
+    expect(battleLevel(c, t).build().speedMul[2]).toBeUndefined();
+    c.reach = 6 + RIVAL_LAG;
+    expect(battleLevel(c, t).build().speedMul[2]).toBe(1.3);
+    expect(battleLevel(c, t).build().defenseMul[2]).toBeUndefined();
   });
 });

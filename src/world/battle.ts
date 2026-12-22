@@ -1,8 +1,9 @@
-import { BALANCED } from "../engine/ai";
+import { AGGRESSIVE, BALANCED, type Personality } from "../engine/ai";
 import { type LevelDef, blob, union } from "../engine/level";
 import { type MapSpec, generateMap } from "../engine/mapgen";
+import { t } from "../i18n";
 import { powerOf } from "./rules";
-import { REGIONS, type RegionId, type WorldState, societyName } from "./state";
+import { REGIONS, type Raid, type RegionId, type WorldState, regionName, societyName } from "./state";
 
 /**
  * Ce que la bataille en temps réel a besoin de savoir d'une attaque de la campagne Monde. Le moteur ne connaît
@@ -11,8 +12,10 @@ import { REGIONS, type RegionId, type WorldState, societyName } from "./state";
 export interface BattleContext {
   title: string;
   notion: string;
-  /** rapport de forces attaquant / défenseur, puissances comprises */
+  /** rapport de forces joueur / adversaire, puissances comprises */
   ratio: number;
+  /** le joueur défend : l'adversaire se bat plus offensivement */
+  defending: boolean;
   size: 1 | 2 | 3;
   seed: number;
 }
@@ -29,37 +32,57 @@ const FIELDS: Record<1 | 2 | 3, Omit<MapSpec, "seed" | "starts">> = {
 
 const hashOf = (s: string): number => [...s].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) | 0, 7);
 
+const sizeOf = (area: number): 1 | 2 | 3 => (area < 130 ? 1 : area < 200 ? 2 : 3);
+
 export function contextOf(w: WorldState, target: RegionId, sent: number): BattleContext {
   const r = REGIONS[target];
   const ratio = (sent * powerOf(w, w.player)) / (Math.max(1, w.troops[target]) * powerOf(w, w.owner[target]));
   return {
-    title: `Bataille de ${r.name}`,
-    notion: `${sent} des tiens contre ${w.troops[target]} défenseurs (${societyName(w.owner[target])}).`,
+    title: t("world.battle", { name: regionName(target) }),
+    notion: t("world.battleNote", { n: sent, def: w.troops[target], who: societyName(w.owner[target]) }),
     ratio,
-    size: r.area < 130 ? 1 : r.area < 200 ? 2 : 3,
+    defending: false,
+    size: sizeOf(r.area),
     seed: Math.abs((w.seed ^ hashOf(target)) | 0) % 100000,
   };
 }
 
-/** Troupes de départ des deux camps sur le terrain : le rapport de forces, ramené à l'échelle d'une bataille. */
-export function startingForces(ratio: number): { attacker: number; defender: number } {
-  const clamp = (n: number) => Math.min(45, Math.max(8, Math.round(n)));
-  return { attacker: clamp(18 * Math.sqrt(ratio)), defender: clamp(18 / Math.sqrt(ratio)) };
+/** La même chose quand c'est le joueur qui tient la région. */
+export function defenseContext(w: WorldState, raid: Raid): BattleContext {
+  const r = REGIONS[raid.target];
+  return {
+    title: t("world.defense", { name: regionName(raid.target) }),
+    notion: t("world.raidText", { who: societyName(raid.attacker), name: regionName(raid.target), n: raid.sent, def: w.troops[raid.target] }),
+    ratio: (w.troops[raid.target] * powerOf(w, w.player)) / (Math.max(1, raid.sent) * powerOf(w, raid.attacker)),
+    defending: true,
+    size: sizeOf(r.area),
+    seed: Math.abs((w.seed ^ hashOf(raid.target + raid.attacker)) | 0) % 100000,
+  };
 }
 
-/** La bataille jouable d'une attaque : le joueur attaque depuis le bas, le défenseur tient le haut. */
+/** Troupes de départ des deux camps sur le terrain : le rapport de forces, ramené à l'échelle d'une bataille. */
+export function startingForces(ratio: number): { player: number; foe: number } {
+  const clamp = (n: number) => Math.min(45, Math.max(8, Math.round(n)));
+  return { player: clamp(18 * Math.sqrt(ratio)), foe: clamp(18 / Math.sqrt(ratio)) };
+}
+
+/** Production de l'adversaire en bataille : un camp plus fort produit aussi davantage, pour que le rapport de forces se sente. */
+export const foeHandicap = (ratio: number): number => Math.min(1.35, Math.max(0.5, 0.86 * ratio ** -0.3));
+
+/** La bataille jouable : le joueur part toujours du même côté, qu'il attaque ou qu'il défende. */
 export function battleFor(ctx: BattleContext): LevelDef {
   const forces = startingForces(ctx.ratio);
+  const personality: Personality = ctx.defending ? AGGRESSIVE : BALANCED;
   return {
     title: ctx.title,
     notion: ctx.notion,
-    ais: [{ owner: FOE.owner, personality: BALANCED, handicap: 0.6 }],
+    ais: [{ owner: FOE.owner, personality, handicap: foeHandicap(ctx.ratio) }],
     auto: true,
     build: () => {
       const s = generateMap({ ...FIELDS[ctx.size], seed: ctx.seed, starts: [START, FOE] });
       for (const b of s.bases) {
-        if (b.owner === START.owner) b.troops = forces.attacker;
-        if (b.owner === FOE.owner) b.troops = forces.defender;
+        if (b.owner === START.owner) b.troops = forces.player;
+        if (b.owner === FOE.owner) b.troops = forces.foe;
       }
       return s;
     },

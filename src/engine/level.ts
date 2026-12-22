@@ -1,5 +1,6 @@
 import { AGGRESSIVE, DEFENSIVE, OPPORTUNIST, type Personality, makeAi } from "./ai";
 import { WORLD_H, WORLD_W, generateMap } from "./mapgen";
+import type { Both } from "../i18n";
 import { type GameState, type OwnerId, PLAYER } from "./types";
 
 export { WORLD_H, WORLD_W };
@@ -35,11 +36,16 @@ export const without =
 
 const START = { owner: PLAYER, x: 50, y: 152 };
 
-export const LEVELS: LevelDef[] = [
+/** Une leçon : un niveau écrit à la main, dont les textes existent dans les deux langues. */
+export type Lesson = Omit<LevelDef, "title" | "notion"> & { title: Both; notion: Both };
+
+export const LEVELS: Lesson[] = [
   {
-    title: "Premiers pas",
-    notion:
-      "Glisse ton doigt de l'un de tes territoires bleus vers un territoire voisin : la moitié de ses troupes part. Capture les territoires gris, puis celui de l'adversaire.",
+    title: { fr: "Premiers pas", en: "First Steps" },
+    notion: {
+      fr: "Glisse de l'un de tes territoires bleus vers un territoire voisin : la moitié de ses troupes part. Prends les villages, puis le château rouge.",
+      en: "Drag from one of your blue territories to a neighbour: half its troops set off. Take the villages, then the red castle.",
+    },
     ais: [{ owner: 2, personality: DEFENSIVE, handicap: 0.7 }],
     build: (seed = 11) =>
       generateMap({
@@ -51,9 +57,11 @@ export const LEVELS: LevelDef[] = [
       }),
   },
   {
-    title: "Traversées",
-    notion:
-      "Les îles sont reliées par des traversées maritimes (pointillés), plus longues. Tes troupes passent par tes propres territoires pour rejoindre le front ; un territoire ennemi les arrête.",
+    title: { fr: "Traversées", en: "Crossings" },
+    notion: {
+      fr: "Les bouées relient les îles. Tes troupes traversent tes propres territoires pour rejoindre le front ; un territoire ennemi les arrête.",
+      en: "Buoys link the islands. Your troops walk through your own territories to reach the front; an enemy territory stops them.",
+    },
     ais: [{ owner: 2, personality: DEFENSIVE, handicap: 0.7 }],
     build: (seed = 5) =>
       generateMap({
@@ -69,9 +77,11 @@ export const LEVELS: LevelDef[] = [
       }),
   },
   {
-    title: "Interception",
-    notion:
-      "Deux troupes ennemies qui se croisent sur la même frontière s'annulent : la plus grosse survit diminuée. Un flash marque le choc. Coupe la route d'une attaque avec un envoi plus gros.",
+    title: { fr: "Interception", en: "Interception" },
+    notion: {
+      fr: "Deux colonnes ennemies qui se croisent se battent : la plus grosse survit, diminuée. Coupe la route d'une attaque avec un envoi plus gros.",
+      en: "Two enemy columns that meet will fight: the bigger one survives, weakened. Cut off an attack with a larger force.",
+    },
     ais: [{ owner: 2, personality: AGGRESSIVE, handicap: 0.55 }],
     build: (seed = 7) =>
       generateMap({
@@ -83,9 +93,11 @@ export const LEVELS: LevelDef[] = [
       }),
   },
   {
-    title: "Renforts",
-    notion:
-      "Touche un de tes territoires pour l'automatiser, jusqu'à un sixième d'entre eux. Dès qu'un territoire automatisé de l'arrière atteint le seuil (10, 20 ou 30), il envoie ses troupes vers le front le plus proche. Tu gardes la main sur chaque attaque.",
+    title: { fr: "Tous ensemble", en: "All Together" },
+    notion: {
+      fr: "Glisse sur plusieurs de tes territoires d'un seul geste : ils partent tous ensemble. Et « Renforts auto » pousse l'arrière vers le front à ta place.",
+      en: "Swipe across several of your territories in one move: they all march together. And “Auto-reinforce” pushes the rear to the front for you.",
+    },
     ais: [{ owner: 2, personality: OPPORTUNIST, handicap: 0.55 }],
     auto: true,
     build: (seed = 21) =>
@@ -98,8 +110,11 @@ export const LEVELS: LevelDef[] = [
       }),
   },
   {
-    title: "Deux adversaires",
-    notion: "Deux IA aux styles différents s'affrontent aussi entre elles : laisse-les s'user.",
+    title: { fr: "Deux adversaires", en: "Two Opponents" },
+    notion: {
+      fr: "Tes deux adversaires se battent aussi entre eux : laisse-les s'user, puis choisis ton moment.",
+      en: "Your two opponents also fight each other: let them wear themselves out, then pick your moment.",
+    },
     auto: true,
     ais: [
       { owner: 2, personality: OPPORTUNIST, handicap: 0.55 },
@@ -115,8 +130,11 @@ export const LEVELS: LevelDef[] = [
       }),
   },
   {
-    title: "Trois adversaires",
-    notion: "Trois IA, trois styles : agressive, opportuniste, défensive. Choisis qui affaiblir en premier.",
+    title: { fr: "Seul contre tous", en: "Alone Against All" },
+    notion: {
+      fr: "Trois adversaires, trois styles : agressif, opportuniste, défensif. Choisis qui affaiblir en premier.",
+      en: "Three opponents, three styles: aggressive, opportunist, defensive. Choose whom to weaken first.",
+    },
     auto: true,
     ais: [
       { owner: 2, personality: AGGRESSIVE, handicap: 0.55 },
@@ -140,7 +158,7 @@ export const LEVELS: LevelDef[] = [
 ];
 
 /** Les IA d'un chapitre, handicap de production compris. */
-export function makeLevelAis(def: LevelDef): ((s: GameState, dt: number) => void)[] {
+export function makeLevelAis(def: Pick<LevelDef, "ais">): ((s: GameState, dt: number) => void)[] {
   return def.ais.map((a) =>
     makeAi({
       owner: a.owner,

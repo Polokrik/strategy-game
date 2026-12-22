@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 /**
  * Calendrier de la campagne Monde. La durée d'un tour dépend de la période, jamais de la partie (taille du
  * territoire, progrès du joueur). Les dates sont tenues en année astronomique pour que l'arithmétique soit
@@ -30,7 +32,7 @@ export function nextYear(year: number): number {
 }
 
 export function formatYear(year: number): string {
-  return year <= 0 ? `${1 - year} av. J.-C.` : year < 1000 ? `${year} apr. J.-C.` : String(year);
+  return year <= 0 ? t("world.bce", { n: 1 - year }) : year < 1000 ? t("world.ce", { n: year }) : String(year);
 }
 
 /** Nombre de tours pour aller de `from` à `to`. */

@@ -2,194 +2,251 @@
 <html lang="fr">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="description" content="Conquête : un jeu de stratégie en temps réel, à jouer d'un doigt. / A real-time strategy game you play with one finger." />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#e8eef4" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Conquête" />
+    <meta name="theme-color" content="#246a93" />
     <title>Conquête</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
 
-    <div id="hud" hidden>
-      <button id="back" class="round" aria-label="Retour">‹</button>
-      <div id="share" role="img" aria-label="Part des territoires par camp"></div>
-      <span id="timer" aria-label="Temps de jeu">0:00</span>
-      <button id="pause-btn" class="round small" aria-label="Pause">II</button>
+    <!-- bataille -->
+    <div id="hud" class="bar" hidden>
+      <div id="share" role="img" data-i18n-label="game.share"></div>
+      <span id="timer" data-i18n-label="game.time">0:00</span>
+      <button id="speed" class="square">×1</button>
+      <button id="pause-btn" class="square" data-i18n-label="game.pause"><i class="ico-pause"></i></button>
     </div>
-
-    <div id="dock" hidden>
-      <button id="auto-toggle" aria-pressed="false">
-        <span class="auto-ico" aria-hidden="true">»</span>
-        <span>Renforts auto</span>
-      </button>
+    <div id="dock" class="frame" hidden>
+      <button id="auto-toggle" aria-pressed="false"><span class="chev" aria-hidden="true">»</span><span data-i18n="game.auto"></span></button>
       <div id="auto-opts" hidden>
-        <div id="auto" role="group" aria-label="Seuil des renforts automatiques"></div>
+        <div id="auto" role="group" data-i18n-label="game.autoThreshold"></div>
         <span id="auto-count" aria-live="polite"></span>
       </div>
     </div>
-
-    <div id="camp-hud" hidden>
-      <div class="row">
-        <button id="camp-back" class="round" aria-label="Retour au menu">‹</button>
-        <div class="pill" id="camp-when"></div>
-        <div class="pill" id="camp-gold" aria-label="Or"><i class="coin"></i><span id="gold-n"></span></div>
-        <button class="pill pill-btn" id="camp-missions">Missions <b id="mission-n"></b></button>
-      </div>
-      <div class="row sub">
-        <div class="pill small" id="camp-goal"></div>
-        <div class="pill small warn" id="camp-threats" hidden></div>
+    <div id="intro" hidden>
+      <div class="intro-card">
+        <h2 id="intro-title"></h2>
+        <p id="intro-text"></p>
+        <span class="btn btn-green intro-go" data-i18n="play.go"></span>
       </div>
     </div>
 
-    <div id="pick-hud" hidden>
-      <button id="pick-back" class="round" aria-label="Retour au menu">‹</button>
-      <div class="pill">Choisis ta province de départ</div>
+    <!-- campagne de France -->
+    <div id="camp-hud" class="bar wrap" hidden>
+      <button id="camp-back" class="square" data-i18n-label="common.menu">‹</button>
+      <span class="pill" id="camp-when"></span>
+      <span class="pill" data-i18n-label="common.gold"><i data-icon="coin"></i><span id="gold-n"></span></span>
+      <button class="pill" id="camp-missions"><i data-icon="scroll"></i><span id="mission-n"></span></button>
+      <span class="pill" id="camp-goal"></span>
+      <button class="pill warn" id="camp-threats" hidden></button>
     </div>
-
-    <div id="camp-banner" class="pill" hidden></div>
-
-    <div id="camp-panel" class="card" hidden>
-      <div class="faction-line"><i id="cp-dot"></i><span id="cp-faction"></span></div>
+    <div id="pick-hud" class="bar" hidden>
+      <button id="pick-back" class="square" data-i18n-label="common.menu">‹</button>
+      <span class="pill" data-i18n="camp.pickStart"></span>
+    </div>
+    <div id="camp-banner" class="pill" aria-live="polite" hidden></div>
+    <section id="camp-panel" class="sheet frame" hidden>
+      <p class="head"><i id="cp-dot"></i><span id="cp-faction"></span></p>
       <h2 id="cp-name"></h2>
       <div class="chips" id="cp-chips"></div>
-      <p id="cp-note"></p>
-      <div class="cp-actions">
-        <button id="cp-main" class="btn btn-green">Attaquer</button>
-        <button id="cp-fort" class="btn btn-gold">Forteresse</button>
-        <button id="cp-auto" class="btn btn-gold">Renforts</button>
-        <button id="cp-pass" class="btn btn-blue">Passer</button>
+      <p class="note" id="cp-note"></p>
+      <div class="row">
+        <button id="cp-main" class="btn btn-green"></button>
+        <button id="cp-fort" class="btn btn-gold"></button>
+        <button id="cp-auto" class="btn btn-gold"></button>
+        <button id="cp-pass" class="btn btn-blue" data-i18n="camp.pass"></button>
       </div>
-    </div>
+    </section>
 
-    <div id="world-hud" hidden>
-      <button id="world-back" class="round" aria-label="Retour au menu">‹</button>
+    <!-- monde -->
+    <div id="world-hud" class="bar wrap" hidden>
+      <button id="world-back" class="square" data-i18n-label="common.menu">‹</button>
       <span class="pill" id="world-when"></span>
       <span class="pill" id="world-troops"></span>
       <span class="pill" id="world-land"></span>
-      <span class="zoom"><button id="world-minus" class="round small" aria-label="Dézoomer">−</button><button id="world-plus" class="round small" aria-label="Zoomer">+</button></span>
+      <button class="pill" id="world-lore" data-i18n-label="world.lore"><i data-icon="hammer"></i><span id="lore-n"></span></button>
+      <span class="zoom">
+        <button id="world-minus" class="square" data-i18n-label="world.zoomOut">−</button>
+        <button id="world-plus" class="square" data-i18n-label="world.zoomIn">+</button>
+      </span>
     </div>
-    <div id="world-panel" class="card" hidden>
-      <div class="faction-line"><i id="wp-dot"></i><span id="wp-faction"></span></div>
+    <section id="world-panel" class="sheet frame" hidden>
+      <p class="head"><i id="wp-dot"></i><span id="wp-faction"></span></p>
       <h2 id="wp-name"></h2>
       <div class="chips" id="wp-chips"></div>
-      <label id="wp-send" hidden><span>Troupes envoyées : <b id="wp-sent"></b></span><input id="wp-range" type="range" min="1" max="1" step="1" /></label>
-      <p id="wp-note"></p>
+      <label id="wp-send" hidden><span><span data-i18n="world.send"></span> <b id="wp-sent"></b></span><input id="wp-range" type="range" min="1" max="1" step="1" /></label>
+      <p class="note" id="wp-note"></p>
       <ul id="wp-log"></ul>
-      <div class="cp-actions">
-        <button id="wp-main" class="btn btn-green">Jouer</button>
-        <button id="wp-auto" class="btn btn-gold">Résoudre</button>
-        <button id="wp-end" class="btn btn-blue">Fin du tour</button>
+      <div class="row">
+        <button id="wp-main" class="btn btn-green"></button>
+        <button id="wp-auto" class="btn btn-gold"></button>
+        <button id="wp-end" class="btn btn-blue"></button>
       </div>
-    </div>
+    </section>
 
-    <div id="menu" class="screen">
-      <h1 class="logo"><span>Conquête</span></h1>
-      <div class="menu-bottom" id="menu-bottom">
-        <div class="pane" id="pane-chapters" role="tabpanel">
-          <ol id="track" aria-label="Chapitres"></ol>
-          <section class="card">
+    <!-- menu -->
+    <main id="menu">
+      <header id="menu-top">
+        <span class="pill" id="coins" data-i18n-label="common.coins"><i data-icon="coin"></i><span id="coins-n"></span></span>
+        <h1 class="logo">Conquête</h1>
+        <button id="open-settings" class="square" data-i18n-label="set.title"><i data-icon="gear"></i></button>
+      </header>
+      <div id="menu-bottom">
+        <div class="pane" id="pane-play" role="tabpanel">
+          <div class="rank">
+            <i data-icon="helmet" data-scale="3"></i>
+            <div>
+              <p><b id="rank-name"></b><small id="rank-next"></small></p>
+              <span class="meter"><i id="rank-fill"></i></span>
+            </div>
+          </div>
+          <ol id="track"></ol>
+          <section class="card frame">
             <p class="eyebrow" id="m-eyebrow"></p>
             <h2 id="m-title"></h2>
-            <p id="m-notion"></p>
+            <p class="note" id="m-notion"></p>
+            <ul id="m-goals"></ul>
+            <p class="best" id="m-best"></p>
+            <button id="play" class="btn btn-green big" data-i18n="play.go"></button>
           </section>
-          <button id="play" class="btn btn-green">Jouer</button>
+          <button id="daily" class="frame">
+            <i data-icon="star" data-scale="3"></i>
+            <span><b data-i18n="daily.title"></b><small id="daily-text"></small></span>
+            <span id="daily-streak"></span>
+          </button>
         </div>
 
         <div class="pane" id="pane-campaign" role="tabpanel" hidden>
-          <div id="scenarios" role="group" aria-label="Scénario"></div>
-          <section class="card">
-            <p class="eyebrow" id="c-eyebrow">Histoire de France</p>
+          <div id="scenarios" class="seg" role="group" data-i18n-label="camp.scenarios"></div>
+          <section class="card frame">
+            <p class="eyebrow" id="c-eyebrow"></p>
             <h2 id="c-title"></h2>
-            <p id="c-blurb"></p>
+            <p class="note" id="c-blurb"></p>
+            <div id="difficulty" class="seg" role="group" data-i18n-label="camp.difficulty"></div>
+            <p class="tiny" id="diff-note"></p>
+            <div class="row">
+              <button id="c-continue" class="btn btn-green"></button>
+              <button id="c-new" class="btn btn-blue" data-i18n="common.newGame"></button>
+            </div>
           </section>
-          <div id="difficulty" role="group" aria-label="Difficulté"></div>
-          <p id="diff-note"></p>
-          <button id="c-continue" class="btn btn-green">Continuer</button>
-          <button id="c-new" class="btn btn-blue">Nouvelle partie</button>
-        </div>
-
-        <div class="pane" id="pane-squad" role="tabpanel" hidden>
-          <p class="eyebrow" id="sq-camp"></p>
-          <div id="sq-stage"></div>
-          <div id="sq-grid"></div>
-          <section class="card" id="sq-detail"></section>
-          <button id="c-journal" class="link">Copier mon journal de jeu</button>
         </div>
 
         <div class="pane" id="pane-world" role="tabpanel" hidden>
-          <section class="card">
-            <p class="eyebrow" id="w-eyebrow">Campagne Monde · premier théâtre</p>
-            <h2>Europe de l'Ouest</h2>
-            <p>3000 av. J.-C. Pas de royaumes : ton peuple, des communautés locales et quelques autres peuples au loin. Le temps passe à chaque tour, que tu conquières ou non.</p>
+          <section class="card frame">
+            <p class="eyebrow" data-i18n="world.eyebrow"></p>
+            <h2 data-i18n="world.theatre"></h2>
+            <p class="note" data-i18n="world.blurb"></p>
+            <div class="row">
+              <button id="w-continue" class="btn btn-green"></button>
+              <button id="w-new" class="btn btn-blue" data-i18n="common.newGame"></button>
+            </div>
           </section>
-          <button id="w-continue" class="btn btn-green">Continuer</button>
-          <button id="w-new" class="btn btn-blue">Nouvelle partie</button>
         </div>
 
-        <nav id="tabs" role="tablist" aria-label="Navigation">
-          <button id="tab-chapters" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 L16 8 M14 5 L19 5 L19 10 M19 19 L8 8 M10 5 L5 5 L5 10"/></svg><span>Chapitres</span></button>
-          <button id="tab-campaign" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6 L9 4 L15 6 L20 4 L20 18 L15 20 L9 18 L4 20 Z M9 4 V18 M15 6 V20"/></svg><span>Campagne</span></button>
-          <button id="tab-world" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12 H20.5 M12 3.5 Q7 12 12 20.5 M12 3.5 Q17 12 12 20.5"/></svg><span>Monde</span></button>
-          <button id="tab-squad" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 19 Q3 13 9 13 Q15 13 15 19 Z M15 14 Q21 13 21 19 H17"/></svg><span>Escouade</span></button>
+        <div class="pane" id="pane-squad" role="tabpanel" hidden>
+          <section class="card frame">
+            <h2 data-i18n="up.title"></h2>
+            <ul id="up-list" class="list"></ul>
+            <p class="tiny" data-i18n="up.note"></p>
+          </section>
+          <section class="card frame">
+            <h2 data-i18n="unit.title"></h2>
+            <p class="eyebrow" id="sq-camp"></p>
+            <div id="sq-grid"></div>
+            <div id="sq-detail" class="note"></div>
+          </section>
+        </div>
+
+        <nav id="tabs" role="tablist" data-i18n-label="nav.label">
+          <button id="tab-play" role="tab"><i data-icon="swords"></i><span data-i18n="nav.play"></span></button>
+          <button id="tab-campaign" role="tab"><i data-icon="castle"></i><span data-i18n="nav.campaign"></span></button>
+          <button id="tab-world" role="tab"><i data-icon="globe"></i><span data-i18n="nav.world"></span></button>
+          <button id="tab-squad" role="tab"><i data-icon="helmet"></i><span data-i18n="nav.squad"></span></button>
         </nav>
       </div>
-    </div>
+    </main>
 
-    <div id="chronicle" class="screen" hidden>
-      <div class="result">
-        <div class="ribbon"><span id="chr-title">Chronique</span></div>
-        <div class="panel chr-panel">
-          <ul id="chr-lines"></ul>
-        </div>
-        <div class="actions">
-          <button id="chr-ok" class="btn btn-green">Continuer</button>
-        </div>
+    <!-- fenêtres -->
+    <div id="chronicle" class="modal" hidden>
+      <div class="box">
+        <div class="ribbon"><span id="chr-title"></span></div>
+        <div class="panel"><ul id="chr-lines"></ul></div>
+        <button id="chr-ok" class="btn btn-green" data-i18n="common.continue"></button>
       </div>
     </div>
-
-    <div id="missions" class="screen" hidden>
-      <div class="result">
-        <div class="ribbon"><span>Missions</span></div>
-        <div class="panel chr-panel">
-          <ul id="mission-list"></ul>
-        </div>
-        <div class="actions">
-          <button id="missions-ok" class="btn btn-green">Fermer</button>
-        </div>
+    <div id="missions" class="modal" hidden>
+      <div class="box">
+        <div class="ribbon"><span data-i18n="camp.missions"></span></div>
+        <div class="panel"><ul id="mission-list" class="list"></ul></div>
+        <button id="missions-ok" class="btn btn-green" data-i18n="common.close"></button>
       </div>
     </div>
-
-    <div id="pause" class="screen" hidden>
-      <div class="result">
-        <div class="ribbon"><span>Pause</span></div>
-        <div class="panel pause-panel"><p id="pause-text"></p></div>
-        <div class="actions">
-          <button id="pause-resume" class="btn btn-green">Reprendre</button>
-          <button id="pause-quit" class="btn btn-blue">Quitter</button>
+    <div id="lore" class="modal" hidden>
+      <div class="box">
+        <div class="ribbon"><span data-i18n="world.lore"></span></div>
+        <div class="panel">
+          <p class="eyebrow" id="lore-points"></p>
+          <ul id="lore-list" class="list"></ul>
+          <p class="tiny" data-i18n="world.loreNote"></p>
         </div>
+        <button id="lore-ok" class="btn btn-green" data-i18n="common.close"></button>
       </div>
     </div>
-
-    <div id="overlay" class="screen" hidden>
+    <div id="pause" class="modal" hidden>
+      <div class="box">
+        <div class="ribbon"><span data-i18n="pause.title"></span></div>
+        <div class="panel"><p id="pause-text"></p></div>
+        <button id="pause-resume" class="btn btn-green" data-i18n="pause.resume"></button>
+        <button id="pause-quit" class="btn btn-blue"></button>
+      </div>
+    </div>
+    <div id="settings" class="modal" hidden>
+      <div class="box">
+        <div class="ribbon"><span data-i18n="set.title"></span></div>
+        <div class="panel settings">
+          <div class="opt"><span data-i18n="set.lang"></span><div id="set-lang" class="seg"></div></div>
+          <div class="opt"><span data-i18n="set.sound"></span><div id="set-sound" class="seg"></div></div>
+          <div class="opt"><span data-i18n="set.music"></span><div id="set-music" class="seg"></div></div>
+          <div class="opt" id="set-haptics-row"><span data-i18n="set.haptics"></span><div id="set-haptics" class="seg"></div></div>
+          <button id="set-install" class="btn btn-blue" data-i18n="set.install" hidden></button>
+          <p id="set-ios" class="tiny" data-i18n="set.installIos" hidden></p>
+          <button id="c-journal" class="link" data-i18n="set.journal"></button>
+        </div>
+        <button id="settings-ok" class="btn btn-green" data-i18n="common.close"></button>
+      </div>
+    </div>
+    <div id="overlay" class="modal end" hidden>
       <div id="confetti" aria-hidden="true"></div>
-      <div class="result">
+      <div class="box">
         <div id="hero"></div>
         <div class="ribbon" id="ribbon"><span id="result"></span></div>
         <div class="panel">
-          <div class="stat"><span class="eyebrow">Durée</span><strong id="stat-time"></strong></div>
-          <div class="stat"><span class="eyebrow">Territoires</span><strong id="stat-land"></strong></div>
+          <p id="res-news"></p>
+          <ul id="res-goals"></ul>
+          <div id="res-stats"></div>
+          <p id="res-coins"></p>
+          <p id="res-tip" class="tiny"></p>
         </div>
-        <div class="actions">
-          <button id="next" class="btn btn-green">Chapitre suivant</button>
-          <button id="replay" class="btn btn-blue">Rejouer</button>
-          <button id="to-menu" class="link">Menu</button>
+        <div id="res-actions"></div>
+      </div>
+    </div>
+    <div id="ask" class="modal" role="alertdialog" aria-labelledby="ask-text" hidden>
+      <div class="box">
+        <div class="panel"><p id="ask-text"></p></div>
+        <div class="row">
+          <button id="ask-no" class="btn btn-blue" data-i18n="common.cancel"></button>
+          <button id="ask-ok" class="btn btn-red"></button>
         </div>
       </div>
     </div>
+    <div id="toast" class="pill" role="status" hidden></div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -3,10 +3,10 @@ import { type LevelDef, blob, union } from "../engine/level";
 import { type MapSpec, generateMap } from "../engine/mapgen";
 import { step } from "../engine/sim";
 import type { GameState } from "../engine/types";
+import { t as tr } from "../i18n";
 import {
   AI_FACTIONS,
   CROWN,
-  agree,
   FACTIONS,
   HISTORY,
   NEUTRAL_FACTION,
@@ -18,7 +18,8 @@ import {
   type Tier,
   tierOf,
 } from "./france";
-import { fillMissions, evaluateMissions } from "./missions";
+import { evaluateMissions, fillMissions, missionText } from "./missions";
+import { factionText, provinceName } from "./names";
 import {
   AI_MAX_FORT,
   type CampaignState,
@@ -46,7 +47,7 @@ import {
 } from "./state";
 
 export * from "./state";
-export { ACTIVE_MISSIONS } from "./missions";
+export { ACTIVE_MISSIONS, missionText } from "./missions";
 
 const LOG_SIZE = 16;
 const BATTLE_MAX_TIME = 300; // secondes de jeu, pour les batailles résolues sans le joueur
@@ -128,12 +129,19 @@ function battleState(tier: Tier, bottom: number, top: number, seed: number): Gam
   return s;
 }
 
-/** Les avantages de l'époque du joueur, qui se cumulent : cavalerie, puis arbalétriers, puis artillerie. */
-function withEra(c: CampaignState, s: GameState): GameState {
-  const era = eraIndex(c.reach);
-  if (era >= 1) s.speedMul[START.owner] = CAVALRY_SPEED;
-  if (era >= 2) s.defenseMul[START.owner] = CROSSBOW_DEFENSE;
-  if (era >= 3) s.attackMul[START.owner] = ARTILLERY_ATTACK;
+/** Avance que garde la Couronne : ses adversaires s'équipent à leur tour, avec ce retard (en provinces). */
+export const RIVAL_LAG = 4;
+
+/**
+ * Les avantages des époques, qui se cumulent : cavalerie, puis arbalétriers, puis artillerie. La Couronne les a dès
+ * qu'elle atteint l'époque ; le camp d'en face les obtient un peu plus tard, pour que la fin de partie reste disputée.
+ */
+function withEras(c: CampaignState, s: GameState, crown: number, foe: number): GameState {
+  for (const [owner, era] of [[crown, eraIndex(c.reach)], [foe, eraIndex(c.reach - RIVAL_LAG)]] as const) {
+    if (era >= 1) s.speedMul[owner] = CAVALRY_SPEED;
+    if (era >= 2) s.defenseMul[owner] = CROSSBOW_DEFENSE;
+    if (era >= 3) s.attackMul[owner] = ARTILLERY_ATTACK;
+  }
   return s;
 }
 
@@ -142,16 +150,17 @@ const battleSeed = (c: CampaignState, target: ProvinceId): number => Math.abs((c
 
 /** La bataille que le joueur joue quand il attaque `target`, sous la forme d'un chapitre. */
 export function battleLevel(c: CampaignState, target: ProvinceId): LevelDef {
-  const p = PROVINCES[target];
   const foe = FACTIONS[c.owner[target]] ?? FACTIONS[NEUTRAL_FACTION];
   const seed = battleSeed(c, target);
+  const name = provinceName(target);
+  const who = factionText(foe.id);
   return {
-    title: `Bataille de ${p.name}`,
-    notion: `${foe.name} ${agree(foe.name, "défend", "défendent")} ${p.name}. ${HISTORY[target]?.note ?? ""}`.trim(),
+    title: tr("camp.battle", { name }),
+    notion: tr("camp.battleIntro", { faction: who.name, pl: who.pl, name }),
     ais: [{ owner: FOE.owner, personality: foe.personality, handicap: foe.handicap * pressure(c) * fortMul(c, target) }],
     auto: true,
     autoBonus: c.autoSlots,
-    build: () => withEra(c, battleState(tierOf(target), attackerTroops(c, CROWN), defenseOf(c, target), seed)),
+    build: () => withEras(c, battleState(tierOf(target), attackerTroops(c, CROWN), defenseOf(c, target), seed), START.owner, FOE.owner),
   };
 }
 
@@ -159,16 +168,18 @@ export function battleLevel(c: CampaignState, target: ProvinceId): LevelDef {
 export function defenseLevel(c: CampaignState, t: Threat): LevelDef {
   const atk = FACTIONS[t.attacker];
   const seed = battleSeed(c, t.target);
+  const name = provinceName(t.target);
+  const who = factionText(atk.id);
   return {
-    title: `Défense de ${PROVINCES[t.target].name}`,
-    notion: `${atk.name} ${agree(atk.name, "attaque", "attaquent")} ${PROVINCES[t.target].name} depuis ${PROVINCES[t.from].name}. Tiens bon !`,
+    title: tr("camp.defenseOf", { name }),
+    notion: tr("camp.defenseIntro", { faction: who.name, pl: who.pl, name, from: provinceName(t.from) }),
     ais: [{ owner: FOE.owner, personality: atk.personality, handicap: atk.handicap * pressure(c) }],
     auto: true,
     autoBonus: c.autoSlots,
     build: () => {
       const s = battleState(tierOf(t.target), defenseOf(c, t.target), attackerTroops(c, t.attacker), seed);
       s.productionMul[START.owner] = fortMul(c, t.target); // le joueur défend derrière ses murs
-      return withEra(c, s);
+      return withEras(c, s, START.owner, FOE.owner);
     },
   };
 }
@@ -187,8 +198,11 @@ export const PLAYER_PROXY: Personality = {
   weakness: 0.5,
   leaderFocus: 5,
 };
-/** Pour estimer la difficulté : un joueur moyen, plus lent que le proxy de défense. */
-const PROXY_ESTIMATE: Personality = { ...PLAYER_PROXY, interval: 5 };
+/** Rythme de décision prêté au joueur dans les estimations, en secondes ; affiné par son propre journal de jeu. */
+let pace = 4;
+export function setPace(seconds: number): void {
+  pace = Math.min(6, Math.max(2.5, seconds));
+}
 /**
  * La défense d'une province de la Couronne quand le joueur ne la joue pas : lente (décision toutes les 8 s). Mesuré : à
  * 4-6 s elle tient presque tout et aucune menace n'a d'enjeu ; à 8 s une petite province tient (80-100 %) mais une
@@ -212,6 +226,8 @@ export function resolveBattle(
   proxy: Personality = PLAYER_PROXY,
 ): "attacker" | "defender" {
   const s = battleState(tierOf(target), attackerTroops(c, attacker), defenseOf(c, target), seed);
+  if (attacker === CROWN) withEras(c, s, START.owner, FOE.owner);
+  else if (defender === CROWN) withEras(c, s, FOE.owner, START.owner);
   // la résistance qui monte avec l'empire s'applique à l'IA dès qu'elle affronte la Couronne, dans les deux sens ;
   // les forteresses accélèrent la production du défenseur
   const sides = [
@@ -228,41 +244,59 @@ export function resolveBattle(
 /* ---------- lisibilité : à quel point c'est dur ---------- */
 
 export type Danger = 1 | 2 | 3 | 4 | 5;
-export const DANGER_LABELS = ["Facile", "Abordable", "Disputé", "Dur", "Très dur"] as const;
 export const dangerOf = (winRate: number): Danger => (winRate >= 0.85 ? 1 : winRate >= 0.65 ? 2 : winRate >= 0.4 ? 3 : winRate >= 0.2 ? 4 : 5);
 
 const chances = new Map<string, number>();
+export type Stake = "attack" | "defend" | "auto";
+
+/** Estimation en cours : elle avance bataille par bataille, pour ne jamais figer l'écran d'un téléphone. */
+export interface Estimate {
+  /** résultat, une fois toutes les batailles simulées */
+  value: number | null;
+  /** simule une bataille de plus ; vrai quand c'est fini */
+  step(): boolean;
+}
 
 /**
- * Chance que le joueur gagne cette bataille (en l'attaquant, ou en tenant la province menacée), estimée par
- * quelques simulations rapides avec un joueur moyen. Les graines sont fixes : l'affichage ne change pas d'un
- * coup d'œil à l'autre. C'est une estimation, pas une promesse.
+ * Chance que le joueur gagne cette bataille (en l'attaquant, ou en tenant la province menacée), estimée en simulant
+ * quelques batailles à son rythme. Les graines sont fixes : l'affichage ne change pas d'un coup d'œil à l'autre.
+ * C'est une estimation, pas une promesse.
  */
-export function winChance(c: CampaignState, target: ProvinceId, kind: "attack" | "defend" | "auto", n = 8): number {
+export function estimate(c: CampaignState, target: ProvinceId, kind: Stake, n = 10): Estimate {
   const threat = c.threats.find((t) => t.target === target);
-  if (kind !== "attack" && !threat) return 1;
-  const key = [c.turn, target, kind, c.owner[target], fortOf(c, target), provincesOf(c, CROWN).length, c.difficulty ?? 1, threat?.attacker].join("|");
-  const known = chances.get(key);
-  if (known !== undefined) return known;
+  if (kind !== "attack" && !threat) return { value: 1, step: () => true };
+  const attacker = kind === "attack" ? CROWN : threat!.attacker;
+  const key = [
+    c.turn, target, kind, c.owner[target], fortOf(c, target), provincesOf(c, CROWN).length, provincesOf(c, attacker).length,
+    c.reach, c.difficulty ?? 1, attacker, pace,
+  ].join("|");
+  const proxy = kind === "auto" ? AUTO_DEFENSE : { ...PLAYER_PROXY, interval: pace };
+  let runs = 0;
   let wins = 0;
-  for (let i = 0; i < n; i++) {
-    const seed = (hashOf(target) + 7919 * i) % 100000;
-    if (kind === "attack") {
-      if (resolveBattle(c, CROWN, c.owner[target], target, seed, PROXY_ESTIMATE) === "attacker") wins++;
-    } else if (resolveBattle(c, threat!.attacker, CROWN, target, seed, kind === "auto" ? AUTO_DEFENSE : PROXY_ESTIMATE) === "defender") wins++;
-  }
-  chances.set(key, wins / n);
-  return wins / n;
+  const e: Estimate = {
+    value: chances.get(key) ?? null,
+    step() {
+      if (e.value !== null) return true;
+      const seed = (hashOf(target) + 7919 * runs) % 100000;
+      const winner = resolveBattle(c, attacker, kind === "attack" ? c.owner[target] : CROWN, target, seed, proxy);
+      if (winner === (kind === "attack" ? "attacker" : "defender")) wins++;
+      if (++runs < n) return false;
+      e.value = wins / n;
+      chances.set(key, e.value);
+      return true;
+    },
+  };
+  return e;
+}
+
+/** La même estimation, d'un bloc (tests et outils). */
+export function winChance(c: CampaignState, target: ProvinceId, kind: Stake, n = 10): number {
+  const e = estimate(c, target, kind, n);
+  while (!e.step());
+  return e.value!;
 }
 
 /* ---------- tours ---------- */
-
-/** « Le comté de Champagne » devient « le comté de Champagne » : seule l'initiale passe en minuscule. */
-const lcFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
-
-/** « à » + nom du camp, avec contraction : « au comté de Champagne », « aux Plantagenêts », « à la Couronne ». */
-const toFaction = (name: string): string =>
-  name.startsWith("Le ") ? `au ${name.slice(3)}` : name.startsWith("Les ") ? `aux ${name.slice(4)}` : `à ${lcFirst(name)}`;
 
 const say = (c: CampaignState, line: string): string => {
   c.log.push(line);
@@ -338,7 +372,7 @@ export function fortify(c: CampaignState, id: ProvinceId): string | null {
   c.gold -= cost;
   c.fort[id] = fortOf(c, id) + 1;
   for (const m of c.missions) if (m.kind === "fortress") m.progress++;
-  return say(c, `${PROVINCES[id].name} : forteresse de niveau ${c.fort[id]} (+${FORT_TROOPS} troupes en défense).`);
+  return say(c, tr("log.fort", { name: provinceName(id), n: c.fort[id], troops: FORT_TROOPS }));
 }
 
 /** Dépense de l'or pour une case de renforts automatiques de plus dans toutes les batailles de la campagne. */
@@ -347,7 +381,7 @@ export function buyAutoSlot(c: CampaignState): string | null {
   if (cost === null || !canBuyAutoSlot(c)) return null;
   c.gold -= cost;
   c.autoSlots++;
-  return say(c, `Renforts automatiques : ${c.autoSlots} case${c.autoSlots > 1 ? "s" : ""} de plus dans chaque bataille.`);
+  return say(c, tr("log.slot", { n: c.autoSlots }));
 }
 
 interface Play {
@@ -360,7 +394,7 @@ interface Play {
 }
 
 function applyPlay(c: CampaignState, p: Play, r: TurnReport): void {
-  const name = PROVINCES[p.target].name;
+  const name = provinceName(p.target);
   const tier = tierOf(p.target);
   if (p.kind === "attack") {
     const was = c.owner[p.target];
@@ -371,23 +405,23 @@ function applyPlay(c: CampaignState, p: Play, r: TurnReport): void {
       c.gold += LOOT[tier];
       r.reward += LOOT[tier];
       const h = HISTORY[p.target];
-      r.lines.push(say(c, `${name} rejoint la Couronne (prise ${toFaction(FACTIONS[was].name)}, +${LOOT[tier]} or).${h ? ` Dans l'histoire : ${h.joined}.` : ""}`));
+      r.lines.push(say(c, tr("log.won", { name, from: factionText(was).from, gold: LOOT[tier] }) + (h ? tr("log.history", { year: h.joined }) : "")));
       if (goalReached(c)) c.status = "won";
     } else {
-      r.lines.push(say(c, `${name} : l'attaque de la Couronne est repoussée.`));
+      r.lines.push(say(c, tr("log.repelled", { name })));
     }
     return;
   }
   const t = p.threat!;
-  const atk = FACTIONS[t.attacker].name;
+  const atk = factionText(t.attacker);
   r.events.push({ attacker: t.attacker, from: t.from, target: p.target, defender: CROWN, won: !p.won, played: true });
   if (p.won) {
     c.gold += DEFENSE_LOOT;
     r.reward += DEFENSE_LOOT;
-    r.lines.push(say(c, `${name} tient bon contre ${lcFirst(atk)} (+${DEFENSE_LOOT} or).`));
+    r.lines.push(say(c, tr("log.held", { name, faction: atk.mid, gold: DEFENSE_LOOT })));
   } else {
     c.owner[p.target] = t.attacker;
-    r.lines.push(say(c, `${name} tombe : ${atk} ${agree(atk, "l'emporte", "l'emportent")} malgré ta défense.`));
+    r.lines.push(say(c, tr("log.fell", { name, faction: atk.mid, pl: atk.pl })));
   }
 }
 
@@ -399,13 +433,10 @@ function resolveThreat(c: CampaignState, t: Threat, r: TurnReport): void {
   if (!from) return; // il n'a plus de province au contact : l'attaque tombe à l'eau
   const won = resolveBattle(c, attacker, defender, target, Math.floor(draw(c) * 100000), AUTO_DEFENSE) === "attacker";
   r.events.push({ attacker, from, target, defender, won, played: false });
-  const name = PROVINCES[target].name;
-  if (won) {
-    c.owner[target] = attacker;
-    r.lines.push(say(c, `${name} : ${FACTIONS[attacker].name} ${agree(FACTIONS[attacker].name, "l'emporte", "l'emportent")} contre ${lcFirst(FACTIONS[defender].name)}.`));
-  } else {
-    r.lines.push(say(c, `${name} : ${FACTIONS[defender].name} ${agree(FACTIONS[defender].name, "repousse", "repoussent")} ${lcFirst(FACTIONS[attacker].name)}.`));
-  }
+  const name = provinceName(target);
+  const [winner, loser] = won ? [factionText(attacker), factionText(defender)] : [factionText(defender), factionText(attacker)];
+  if (won) c.owner[target] = attacker;
+  r.lines.push(say(c, tr(won ? "log.took" : "log.repulsed", { name, faction: winner.mid, pl: winner.pl, other: loser.mid })));
 }
 
 /**
@@ -421,22 +452,22 @@ function advance(c: CampaignState, play?: Play): TurnReport {
 
   r.income = incomeOf(c);
   c.gold += r.income;
-  r.lines.push(say(c, `Revenu des provinces : +${r.income} or.`));
+  r.lines.push(say(c, tr("log.income", { n: r.income })));
 
   const { completed, expired } = evaluateMissions(c, r.events, play && { kind: play.kind, won: play.won, seconds: play.seconds });
   for (const m of completed) {
     r.reward += m.reward;
     r.completed.push(m);
-    r.lines.push(say(c, `Mission accomplie : ${m.text} (+${m.reward} or).`));
+    r.lines.push(say(c, tr("log.mission", { text: missionText(m), gold: m.reward })));
   }
-  for (const m of expired) r.lines.push(say(c, `Mission expirée : ${m.text}.`));
+  for (const m of expired) r.lines.push(say(c, tr("log.missionOver", { text: missionText(m) })));
 
   c.turn++;
   const era = eraIndex(c.reach);
   c.reach = Math.max(c.reach, provincesOf(c, CROWN).length);
   if (eraIndex(c.reach) > era) {
     const e = eraOf(c);
-    r.lines.push(say(c, `Nouvelle époque : ${e.name}. ${e.perk}`));
+    r.lines.push(say(c, tr("log.era", { name: tr(e.name), perk: tr(e.perk) })));
   }
   if (provincesOf(c, CROWN).length === 0) c.status = "lost";
   else if (goalReached(c)) c.status = "won";
