@@ -16,7 +16,7 @@ import { fillIcons } from "./icons";
 import { type View, drawBackdrop, drawBattle, frameOf, pixelRatio } from "./render";
 import { change, settings } from "./settings";
 import { applyTheme } from "./theme";
-import { $, type ResultSpec, applyStrings, btn, initAsk, segmented, showResult } from "./ui";
+import { $, type ResultSpec, applyStrings, btn, copyText, initAsk, segmented, showResult } from "./ui";
 import { WORLD_SIZE } from "./world/render";
 import { createWorldScreen } from "./world/screen";
 
@@ -235,13 +235,7 @@ $("open-settings").addEventListener("click", () => {
 $("settings-ok").addEventListener("click", () => ($("settings").hidden = true));
 $("set-install").addEventListener("click", () => void install?.prompt());
 $("c-journal").addEventListener("click", async () => {
-  const text = campaign.journal();
-  try {
-    await navigator.clipboard.writeText(text);
-    $("c-journal").textContent = t("set.journalDone");
-  } catch {
-    window.prompt(t("set.journalPrompt"), text);
-  }
+  if (await copyText(campaign.journal())) $("c-journal").textContent = t("set.journalDone");
 });
 
 /* ---------- boucle d'affichage ---------- */
@@ -269,4 +263,5 @@ $("boot")?.remove();
 requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) Object.assign(window, { cq: { battle, arcade, campaign, world, view: () => view, setMode } });
-if (import.meta.env.PROD && location.protocol.startsWith("http")) void import("./pwa").then((m) => m.registerPwa());
+// le fichier unique (mode « single ») se suffit : ni manifeste ni travailleur hors ligne
+if (import.meta.env.PROD && import.meta.env.MODE !== "single" && location.protocol.startsWith("http")) void import("./pwa").then((m) => m.registerPwa());

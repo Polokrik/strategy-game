@@ -5,7 +5,7 @@ import type { GameState } from "../engine/types";
 import { type Key, lang, t } from "../i18n";
 import { icon } from "../icons";
 import { store } from "../store";
-import { $, type ResultSpec, btn, el, fmtTime, toast } from "../ui";
+import { $, type ResultSpec, btn, el, copyText, fmtTime, toast } from "../ui";
 import { type Stage, dailyStage, isBoss, stage } from "./ladder";
 import {
   type Outcome,
@@ -221,12 +221,7 @@ export function createArcade(host: ArcadeHost) {
       }
     }
     // pas de partage sur cet appareil : on copie, et à défaut on montre le texte à copier
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(t("daily.copied"));
-    } catch {
-      window.prompt(t("set.journalPrompt"), text);
-    }
+    if (await copyText(text)) toast(t("daily.copied"));
   }
 
   $("play").addEventListener("click", playLevel);

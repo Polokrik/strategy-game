@@ -55,8 +55,24 @@ export function initAsk(): void {
     answer?.(ok);
     answer = null;
   };
+  $("copy-ok").addEventListener("click", () => ($("copy").hidden = true));
   $("ask-ok").addEventListener("click", () => close(true));
   $("ask-no").addEventListener("click", () => close(false));
+}
+
+/** Copie un texte ; là où l'appareil le refuse, le montre dans le jeu pour qu'on le sélectionne à la main. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = $("copy-text") as HTMLTextAreaElement;
+    area.value = text;
+    $("copy").hidden = false;
+    area.focus();
+    area.select();
+    return false;
+  }
 }
 
 let toastTimer = 0;

@@ -979,8 +979,22 @@ li:has(.locked) .mini {
 .modal.end {
   background: rgba(16, 24, 44, 0.55);
 }
-#ask {
+#ask,
+#copy {
   z-index: 8;
+}
+#copy-text {
+  width: 100%;
+  margin-top: 10px;
+  border: 0;
+  padding: 8px;
+  background: var(--paper-2);
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .box {
   position: relative;
