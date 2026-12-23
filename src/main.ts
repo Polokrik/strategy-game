@@ -49,6 +49,7 @@ function insets(): { top: number; bottom: number; left: number; right: number } 
   const top = (id: string): number => $(id).getBoundingClientRect().bottom + 6;
   const side = sideWidth() + 20;
   const phase = campaign.inPhase();
+  if (mode === "game" && battle.paused()) return isWide() ? { top: top("hud"), bottom: 4, left: 4, right: side } : { top: top("hud"), bottom: height("plan") + 14, left: 4, right: 4 };
   if (mode === "game" || mode === "result") return { top: top("hud"), bottom: isWide() || $("dock").hidden ? 4 : height("dock") + 18, left: 4, right: 4 };
   if (isWide()) {
     if (mode === "menu") return { top: 14, bottom: 14, left: 10, right: side };
@@ -176,7 +177,7 @@ canvas.addEventListener("wheel", (e) => mode === "world" && world.wheel(e), { pa
 window.addEventListener("resize", layout);
 // un panneau change de taille (texte, police qui arrive, langue) : la carte se recadre d'elle-même
 const watcher = new ResizeObserver(layout);
-for (const id of ["hud", "dock", "camp-hud", "camp-panel", "world-hud", "world-panel", "menu-top", "menu-bottom"]) watcher.observe($(id));
+for (const id of ["hud", "dock", "plan", "camp-hud", "camp-panel", "world-hud", "world-panel", "menu-top", "menu-bottom"]) watcher.observe($(id));
 wide.addEventListener("change", () => (mode === "menu" ? refreshMenu() : layout()));
 for (const k of TABS)
   $(`tab-${k}`).addEventListener("click", () => {
@@ -249,7 +250,7 @@ function frame(ms: number): void {
   else if (mode === "world" || (mode === "menu" && tab === "world")) world.draw(ctx, view, now, mode === "menu");
   else if (mode === "campaign" || mode === "pick" || mode === "chronicle") campaign.draw(ctx, view, now, mode);
   else if (mode === "menu" && tab === "campaign") campaign.draw(ctx, view, now, "menu");
-  else if (mode === "menu" && (tab === "play" || isWide())) drawBattle(ctx, view, arcade.preview(), noFx, now, []);
+  else if (mode === "menu" && (tab === "play" || isWide())) drawBattle(ctx, view, arcade.preview(), noFx, now);
   else drawBackdrop(ctx, view, now);
   requestAnimationFrame(frame);
 }

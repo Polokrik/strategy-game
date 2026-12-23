@@ -24,15 +24,15 @@ if (q.get("view") === "battle") {
   const k = Math.min(c.width / s.size.w, c.height / s.size.h) * 0.96;
   const view = { w: c.width, h: c.height, scale: k, offX: (c.width - s.size.w * k) / 2, offY: (c.height - s.size.h * k) / 2 };
   s.speedMul[1] = q.get("era") ? 1.3 : 1; if (q.get("era")) { s.defenseMul[1] = 1.25; s.attackMul[1] = 1.25; }
-  drawBattle(g, view, s, fx, 1, []);
+  drawBattle(g, view, s, fx, 1);
   const n1 = s.links[me.id][0];
   send(s, me.id, n1, 1, 0.8);
   for (const o of [2,3,4]) { const b = s.bases.find(b => b.owner === o); if (b) { b.troops = 40; send(s, b.id, s.links[b.id][0], o, 0.7); } }
-  let t = 1; for (let i = 0; i < 50; i++) { step(s, 1/60); t += 1/60; drawBattle(g, view, s, fx, t, []); }
+  let t = 1; for (let i = 0; i < 50; i++) { step(s, 1/60); t += 1/60; drawBattle(g, view, s, fx, t); }
   const src = s.bases.filter(b => b.owner === 1);
   const to = s.bases[s.links[src[0].id].find(i => s.bases[i].owner !== 1)];
   fx.burst(to.x, to.y, ["#ffc83d", "#fff"], 20, 30); fx.ring(to.x, to.y, "#fff"); fx.float(to.x, to.y - 10, "PRIS !", "#ffc83d", 7); fx.update(0.15);
-  drawBattle(g, view, s, fx, t, [{ sources: src, routes: [[[src[0].x, src[0].y], [to.x, to.y]]], to, x: 0, y: 0, sent: 14, force: 14 }], s.bases.filter(b=>b.owner===1).map((b,i)=>({id:b.id, flagged:i>0, active:i>0})));
+  drawBattle(g, view, s, fx, t, { previews: [{ sources: src, routes: [[[src[0].x, src[0].y], [to.x, to.y]]], to, x: 0, y: 0, sent: 14, force: 14 }], autoMarks: s.bases.filter(b=>b.owner===1).map((b,i)=>({id:b.id, flagged:i>0, active:i>0})) });
 } else {
   g.imageSmoothingEnabled = false;
   let x = 60;

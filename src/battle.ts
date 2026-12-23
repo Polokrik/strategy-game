@@ -2,16 +2,17 @@ import { sfx } from "./audio";
 import { AUTO_THRESHOLDS, autoStatus, makeAutoReinforce, suggestFlags } from "./engine/auto";
 import { type LevelDef, makeLevelAis } from "./engine/level";
 import { orient } from "./engine/orient";
+import { MAX_FLOWS, type March, makeMarches, marchForce, syncMarches, traceMarch } from "./engine/marches";
 import { OVERTIME_START, SEND_RATIO, findPath, send, step } from "./engine/sim";
 import { type Base, type GameState, PLAYER, type Point } from "./engine/types";
 import { Fx } from "./fx";
 import { t } from "./i18n";
 import { icon } from "./icons";
-import { type AutoMark, type Preview, type View, drawBattle, drawHand, frameOf, shares } from "./render";
+import { type AutoMark, type MarchLine, type Preview, type View, drawBattle, drawHand, frameOf, shares } from "./render";
 import { buzz } from "./settings";
 import { store } from "./store";
 import { GOLD, OWNER } from "./theme";
-import { $, btn, fmtTime, toast } from "./ui";
+import { $, ask, btn, fmtTime, segmented, toast } from "./ui";
 
 /**
  * L'écran de bataille : il fait tourner le moteur, lit les gestes, déclenche sons et effets, et rend l'issue à celui qui
@@ -31,10 +32,12 @@ export interface BattleResult {
   orders: number[];
   /** seuil des renforts automatiques, 0 s'ils étaient coupés */
   auto: number;
+  /** chemins tracés pendant les pauses */
+  plans: number;
 }
 export interface BattleRequest {
   def: LevelDef;
-  /** ce que coûte l'abandon, dit dans la pause */
+  /** ce que coûte l'abandon, rappelé avant de se retirer */
   pauseText: string;
   /** quitter compte pour une défaite (campagnes) ; sinon on revient simplement au menu */
   retreat: boolean;
@@ -59,6 +62,7 @@ const OUTRO_SECONDS = 1.35;
 const COMBO_SECONDS = 5;
 const KEY_AUTO = "conquete.auto";
 const KEY_SPEED = "conquete.vitesse";
+const KEY_PLAN = "conquete.plan"; // le joueur a déjà tracé un chemin
 
 interface Drag {
   sources: number[];
@@ -78,14 +82,22 @@ export function createBattle(host: BattleHost) {
   let autoFlags: number[] = [];
   let speed = Number(store(KEY_SPEED)) === 2 ? 2 : 1;
   let paused = false;
+  /** chemins tracés pendant la pause ; les flux y restent, les assauts en sortent en partant */
+  const marches: March[] = [];
+  let march: ((s: GameState, dt: number) => void) | null = null;
+  /** outil du plan : un assaut part une fois, un flux recommence */
+  let looping = false;
+  let learned = store(KEY_PLAN) === "1";
   let intro = 0;
   let outro: { left: number; won: boolean } | null = null;
   let acc = 0;
   const drags = new Map<number, Drag>();
   const fx = new Fx();
-  let tally = { captures: 0, lost: 0, combo: 0, comboAt: -99, orders: [] as number[], overtime: false, swept: false, warned: new Set<number>() };
+  let tally = { captures: 0, lost: 0, combo: 0, comboAt: -99, orders: [] as number[], plans: 0, overtime: false, swept: false, warned: new Set<number>() };
   let seen = new WeakSet<object>();
   let lastSquad = 0;
+  /** dernière étape et effectif de chaque colonne qui ramasse, pour montrer ce qu'elle prend au passage */
+  const columns = new Map<number, { from: number; count: number }>();
 
   function start(r: BattleRequest): void {
     req = r;
@@ -94,10 +106,14 @@ export function createBattle(host: BattleHost) {
     autoFlags = [];
     autoOn = false;
     auto = r.def.auto ? makeAutoReinforce(PLAYER, () => (autoOn ? autoThreshold : 0), () => autoFlags, undefined, r.def.autoBonus) : null;
+    marches.length = 0;
+    march = makeMarches(PLAYER, marches);
+    looping = false;
+    columns.clear();
     drags.clear();
     fx.clear();
     fx.calm = host.reducedMotion();
-    tally = { captures: 0, lost: 0, combo: 0, comboAt: -99, orders: [], overtime: false, swept: false, warned: new Set() };
+    tally = { captures: 0, lost: 0, combo: 0, comboAt: -99, orders: [], plans: 0, overtime: false, swept: false, warned: new Set() };
     seen = new WeakSet();
     lastSquad = 0;
     outro = null;
@@ -113,18 +129,69 @@ export function createBattle(host: BattleHost) {
     renderDock();
     renderSpeed();
     $("dock").hidden = !r.def.auto;
+    btn("pause-btn").classList.toggle("news", !learned && !r.def.guide);
     host.enter();
   }
 
-  /* ---------- pause et fin ---------- */
+  /* ---------- pause : la carte reste visible, et on y trace ses chemins ---------- */
 
   function setPaused(on: boolean): void {
-    paused = on && state !== null && outro === null;
-    $("pause").hidden = !paused;
-    if (!paused || !req) return;
+    if (on && (!state || outro)) return;
+    const was = paused;
+    paused = on;
     drags.clear();
-    $("pause-text").textContent = req.pauseText;
-    $("pause-quit").textContent = t(req.retreat ? "pause.retreat" : "pause.quit");
+    $("plan").hidden = !on;
+    if (state && req) {
+      $("dock").hidden = !req.def.auto || (on && !host.isWide());
+      $("speed").hidden = on;
+      $("pause-btn").replaceChildren(on ? icon("play", 2) : Object.assign(document.createElement("i"), { className: "ico-pause" }));
+      btn("pause-btn").setAttribute("aria-label", t(on ? "pause.resume" : "game.pause"));
+      if (on) renderPlan();
+      else if (was) {
+        syncMarches(state, marches, PLAYER);
+        if (marches.some((m) => !m.loop)) sfx("send");
+      }
+    }
+    if (was !== on && state) host.layout();
+  }
+
+  function renderPlan(): void {
+    segmented($("plan-tools"), [t("plan.once"), t("plan.loop")], looping ? 1 : 0, (i) => {
+      looping = i === 1;
+      sfx("click");
+      renderPlan();
+    });
+    $("plan-note").textContent = t(looping ? "plan.loopNote" : "plan.onceNote", { n: MAX_FLOWS });
+    btn("plan-clear").disabled = marches.length === 0;
+    $("plan-resume").textContent = t(marches.some((m) => !m.loop) ? "plan.launch" : "pause.resume");
+    $("pause-quit").textContent = t(req?.retreat ? "pause.retreat" : "pause.quit");
+  }
+
+  /** Enregistre un chemin tracé. Un territoire n'est le départ que d'un seul chemin : le nouveau remplace l'ancien. */
+  function addMarch(s: GameState, stops: readonly number[]): void {
+    const nodes = traceMarch(s, stops, PLAYER);
+    if (!nodes) return toast(t("plan.blocked"));
+    const old = marches.findIndex((m) => m.nodes[0] === nodes[0]);
+    if (looping && marches.filter((m, i) => m.loop && i !== old).length >= MAX_FLOWS) return toast(t("plan.full", { n: MAX_FLOWS }));
+    if (old >= 0) marches.splice(old, 1);
+    marches.push({ nodes, loop: looping, wait: 0 });
+    tally.plans++;
+    if (!learned) {
+      learned = true;
+      store(KEY_PLAN, "1");
+      btn("pause-btn").classList.remove("news");
+    }
+    sfx("build");
+    buzz(12);
+    renderPlan();
+  }
+  function dropMarch(from: number): boolean {
+    const i = marches.findIndex((m) => m.nodes[0] === from);
+    if (i < 0) return false;
+    marches.splice(i, 1);
+    sfx("click");
+    renderPlan();
+    return true;
   }
 
   function finish(won: boolean, retreated = false): void {
@@ -141,21 +208,26 @@ export function createBattle(host: BattleHost) {
       total: s.bases.length,
       orders: tally.orders,
       auto: autoOn ? autoThreshold : 0,
+      plans: tally.plans,
     };
     leave();
     r.done(result);
   }
   function leave(): void {
+    setPaused(false);
     state = null;
     req = null;
     outro = null;
-    setPaused(false);
+    marches.length = 0;
     $("intro").hidden = true;
   }
 
-  function quit(): void {
+  async function quit(): Promise<void> {
     if (!req) return;
-    if (req.retreat) return finish(false, true);
+    if (req.retreat) {
+      if (await ask(req.pauseText, t("pause.retreat"))) finish(false, true);
+      return;
+    }
     const back = req.quit;
     leave();
     back?.();
@@ -178,6 +250,17 @@ export function createBattle(host: BattleHost) {
           sfx("warn");
         }
       }
+    for (const q of s.squads) {
+      if (!q.gather || q.owner !== PLAYER) continue;
+      const was = columns.get(q.id);
+      if (was && was.from !== q.from && q.count > was.count) {
+        const b = s.bases[q.from];
+        fx.pop(b.id);
+        fx.float(b.x, b.y - 10, `+${q.count - was.count}`, "#8fe08a", 5);
+        sfx("gather", 2);
+      }
+      columns.set(q.id, { from: q.from, count: q.count });
+    }
     for (const h of s.hits) {
       if (seen.has(h)) continue;
       seen.add(h);
@@ -260,6 +343,7 @@ export function createBattle(host: BattleHost) {
       while (acc >= FIXED_DT && !outro) {
         for (const ai of ais) ai(s, FIXED_DT);
         auto?.(s, FIXED_DT);
+        march?.(s, FIXED_DT);
         step(s, FIXED_DT);
         acc -= FIXED_DT;
         watch(s);
@@ -283,21 +367,32 @@ export function createBattle(host: BattleHost) {
     }
     const guide = guideDrag(s, now);
     const shown = [...drags.values(), ...(guide ? [guide.drag] : [])];
-    drawBattle(ctx, view, s, fx, now, paused ? [] : shown.map((d) => previewOf(s, d)), marks);
-    if (guide && !paused) drawHand(ctx, view, guide.drag.x, guide.drag.y, guide.pressed);
+    const line = (m: March): MarchLine => ({ points: m.nodes.map((id): Point => [s.bases[id].x, s.bases[id].y]), loop: m.loop });
+    drawBattle(ctx, view, s, fx, now, {
+      previews: shown.map((d) => (paused ? marchPreview(s, d) : previewOf(s, d))),
+      autoMarks: marks,
+      marches: outro ? [] : marches.map(line),
+      drafts: paused ? shown.map((d) => draftOf(s, d)).filter((n) => n !== null).map((nodes) => line({ nodes, loop: looping, wait: 0 })) : [],
+      plan: paused,
+      forecasts: paused ? assaultsOf(s) : [],
+    });
+    if (guide) drawHand(ctx, view, guide.drag.x, guide.drag.y, guide.pressed);
   }
 
   /** Le geste de la leçon, rejoué en boucle par une main tant que le joueur ne l'a pas fait lui-même. */
   function guideDrag(s: GameState, now: number): { drag: Drag; pressed: boolean } | null {
-    const kind = req?.def.guide;
-    if (!kind || intro > 0 || outro || drags.size > 0 || (kind === "drag" ? tally.orders.length > 0 : tally.swept)) return null;
+    // pendant sa première pause, la main montre un chemin qui ramasse ; sinon, le geste de la leçon
+    const kind = paused ? (learned ? undefined : "sweep") : req?.def.guide;
+    if (!kind || intro > 0 || outro || drags.size > 0 || (!paused && (kind === "drag" ? tally.orders.length > 0 : tally.swept))) return null;
     const mine = s.bases.filter((b) => b.owner === PLAYER);
     // le geste à plusieurs ne se montre que quand il y a plusieurs territoires à balayer
-    if (kind === "sweep" && mine.length < 2) return null;
+    if (kind === "sweep" && mine.length < 2 && !paused) return null;
     const last = mine[mine.length - 1];
     const to = last && s.links[last.id].map((id) => s.bases[id]).filter((b) => b.owner !== PLAYER).sort((a, b) => a.troops - b.troops)[0];
     if (!to) return null;
-    const stops = [...(kind === "sweep" ? mine.slice(-3) : [last]), to];
+    // sur le plan, l'étape d'avant est une voisine : le chemin montré est celui qui sera tracé
+    const before = s.links[last.id].map((id) => s.bases[id]).find((b) => b.owner === PLAYER);
+    const stops = [...(paused ? (before ? [before, last] : [last]) : kind === "sweep" ? mine.slice(-3) : [last]), to];
     const k = (now % 2.2) / 2.2;
     const along = Math.min(1, Math.max(0, (k - 0.15) / 0.55)) * (stops.length - 1);
     const i = Math.min(stops.length - 2, Math.floor(along));
@@ -357,9 +452,51 @@ export function createBattle(host: BattleHost) {
     return { sources, routes, to, x: d.x, y: d.y, sent, force };
   }
 
+  /** Le chemin que donnerait le geste en cours s'il s'arrêtait là ; null s'il ne mène nulle part. */
+  function draftOf(s: GameState, d: Drag): number[] | null {
+    const hover = nearest(s, d.x, d.y, TOUCH_RANGE);
+    return traceMarch(s, hover && hover.id !== d.sources[d.sources.length - 1] ? [...d.sources, hover.id] : d.sources, PLAYER);
+  }
+  /** Son bilan : ce que la colonne aura ramassé en arrivant, face à ce qui l'attend. */
+  function marchPreview(s: GameState, d: Drag): Preview {
+    const nodes = draftOf(s, d);
+    if (!nodes) {
+      const hover = nearest(s, d.x, d.y, TOUCH_RANGE);
+      return { sources: d.sources.map((id) => s.bases[id]), routes: [], to: hover && !d.sources.includes(hover.id) ? hover : null, x: d.x, y: d.y, sent: 1, force: 0 };
+    }
+    const to = s.bases[nodes[nodes.length - 1]];
+    const sent = marchForce(s, nodes, PLAYER);
+    return {
+      sources: nodes.slice(0, -1).map((id) => s.bases[id]).filter((b) => b.owner === PLAYER),
+      routes: [[]], // le tracé est dessiné à part, comme un chemin
+      to,
+      x: d.x,
+      y: d.y,
+      sent,
+      force: (sent * (s.attackMul[PLAYER] ?? 1)) / (s.defenseMul[to.owner] ?? 1),
+    };
+  }
+
+  /** Bilan des assauts prévus : ceux qui visent la même cible s'additionnent, puisqu'ils arrivent ensemble. */
+  function assaultsOf(s: GameState): Preview[] {
+    const byTarget = new Map<number, Set<number>>();
+    for (const m of marches) {
+      if (m.loop) continue;
+      const to = m.nodes[m.nodes.length - 1];
+      const from = byTarget.get(to) ?? new Set<number>();
+      for (const id of m.nodes.slice(0, -1)) from.add(id);
+      byTarget.set(to, from);
+    }
+    return [...byTarget].map(([id, from]) => {
+      const to = s.bases[id];
+      const sent = marchForce(s, [...from, id], PLAYER);
+      return { sources: [], routes: [[]], to, x: 0, y: 0, sent, force: (sent * (s.attackMul[PLAYER] ?? 1)) / (s.defenseMul[to.owner] ?? 1) };
+    });
+  }
+
   function down(id: number, x: number, y: number): void {
     if (intro > 0) return skipIntro();
-    if (!state || paused || outro) return;
+    if (!state || outro) return;
     const b = nearest(state, x, y, TOUCH_RANGE);
     if (b?.owner !== PLAYER) return;
     drags.set(id, { sources: [b.id], x, y });
@@ -371,6 +508,8 @@ export function createBattle(host: BattleHost) {
     d.x = x;
     d.y = y;
     const b = nearest(state, x, y, SWEEP_RANGE);
+    // revenir sur l'étape d'avant défait la dernière
+    if (paused && b && d.sources[d.sources.length - 2] === b.id) return void d.sources.pop();
     if (b?.owner === PLAYER && !d.sources.includes(b.id)) {
       d.sources.push(b.id);
       sfx("gather", d.sources.length - 1);
@@ -384,6 +523,8 @@ export function createBattle(host: BattleHost) {
     const s = state;
     const to = nearest(s, x, y, TOUCH_RANGE);
     if (!to) return;
+    if (paused && !(d.sources.length === 1 && to.id === d.sources[0])) return addMarch(s, to.id === d.sources[d.sources.length - 1] ? d.sources : [...d.sources, to.id]);
+    if (paused && dropMarch(to.id)) return;
     if (d.sources.length === 1 && to.id === d.sources[0]) {
       if (auto && autoOn) toggleFlag(to.id); // un simple toucher coche ou décoche le territoire
       return;
@@ -462,13 +603,22 @@ export function createBattle(host: BattleHost) {
     renderSpeed();
   });
   $("intro").addEventListener("click", skipIntro);
-  $("pause-btn").addEventListener("click", () => setPaused(true));
-  $("pause-resume").addEventListener("click", () => setPaused(false));
-  $("pause-quit").addEventListener("click", quit);
+  $("pause-btn").addEventListener("click", () => {
+    if (intro > 0) skipIntro();
+    setPaused(!paused);
+  });
+  $("plan-resume").addEventListener("click", () => setPaused(false));
+  $("plan-clear").addEventListener("click", () => {
+    marches.length = 0;
+    sfx("click");
+    renderPlan();
+  });
+  $("pause-quit").addEventListener("click", () => void quit());
   window.addEventListener("keydown", (e) => {
     if (!state) return;
-    if (e.key === "Escape" || e.key === "p") setPaused(!paused);
-    else if ((e.key === " " || e.key === "Enter") && intro > 0) skipIntro();
+    if (!$("ask").hidden) return;
+    if ((e.key === " " || e.key === "Enter") && intro > 0) skipIntro();
+    else if (e.key === "Escape" || e.key === "p" || (e.key === " " && !(e.target instanceof HTMLButtonElement))) setPaused(!paused);
   });
   // un appel, un autre onglet : la bataille attend
   document.addEventListener("visibilitychange", () => document.hidden && state && intro <= 0 && setPaused(true));
@@ -481,6 +631,7 @@ export function createBattle(host: BattleHost) {
     up,
     cancel,
     active: () => state !== null,
+    paused: () => paused,
     /** étendue à montrer, marges comprises (les châteaux du haut dépassent de leur territoire) */
     extent(): { w: number; h: number; ox: number; oy: number } {
       if (state) orient(state, host.isWide());

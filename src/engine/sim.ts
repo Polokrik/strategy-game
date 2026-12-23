@@ -3,6 +3,10 @@ import { type Base, type Edge, type GameState, type OwnerId, NEUTRAL, type Squad
 export const SQUAD_SPEED = 14; // unités monde / seconde
 export const PRODUCTION_PER_CAPACITY = 0.025; // troupes / s / point de capacité
 export const SEND_RATIO = 0.5;
+/** Troupes qu'un territoire garde toujours quand une colonne vient ramasser sa garnison. */
+export const GUARD = 3;
+/** Ce qu'un territoire peut donner à une colonne qui ramasse. */
+export const spareOf = (b: Base): number => Math.max(0, Math.floor(b.troops - GUARD));
 export const HIT_FLASH = 0.9; // secondes d'affichage d'un assaut
 export const FIGHT_FLASH = 0.8; // secondes d'affichage d'une interception
 
@@ -23,7 +27,7 @@ const OVERTIME_DECAY = 0.3; // part de l'excédent perdue par seconde
 export const overtime = (time: number): number =>
   Math.max(OVERTIME_FLOOR, 1 - Math.max(0, time - OVERTIME_START) / OVERTIME_SPAN);
 
-const gap = (a: Base, b: Base): number => Math.hypot(a.x - b.x, a.y - b.y);
+export const gap = (a: Base, b: Base): number => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Sans `edges`, tous les territoires sont voisins (pratique pour les tests). */
 export function createState(bases: Omit<Base, "id">[], edges?: Edge[]): GameState {
@@ -192,6 +196,11 @@ export function step(s: GameState, dt: number): void {
       arrive(s, to, q);
       q.count = 0;
     } else {
+      if (q.gather) {
+        const more = spareOf(to);
+        to.troops -= more;
+        q.count += more;
+      }
       q.from = to.id;
       q.path.shift();
       q.progress = 0;

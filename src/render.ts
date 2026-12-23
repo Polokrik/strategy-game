@@ -287,6 +287,77 @@ function drawAlerts(ctx: CanvasRenderingContext2D, s: GameState, time: number): 
 
 /* ---------- aperçu d'un ordre ---------- */
 
+/** Un train de losanges qui avance le long d'un tracé. `size` : 1 pour un ordre, moins pour un flux qui tourne en fond. */
+function drawTrain(ctx: CanvasRenderingContext2D, pts: readonly Point[], color: string, time: number, size = 1): void {
+  const step = 4.5;
+  let carry = (time * 16) % step;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1];
+    const [bx, by] = pts[i];
+    const len = Math.hypot(bx - ax, by - ay);
+    let d = carry;
+    for (; d < len; d += step) {
+      const x = Math.round((ax + ((bx - ax) * d) / len) / PX) * PX;
+      const y = Math.round((ay + ((by - ay) * d) / len) / PX) * PX;
+      ctx.fillStyle = INK;
+      if (size >= 1) {
+        ctx.fillRect(x - 1.5, y - 1, 3, 2);
+        ctx.fillRect(x - 1, y - 1.5, 2, 3);
+      } else ctx.fillRect(x - 1, y - 1, 2, 2);
+      ctx.fillStyle = color;
+      if (size >= 1) {
+        ctx.fillRect(x - 1, y - 0.5, 2, 1);
+        ctx.fillRect(x - 0.5, y - 1, 1, 2);
+      } else ctx.fillRect(x - 0.5, y - 0.5, 1, 1);
+    }
+    carry = d - len;
+  }
+}
+
+/** Un chemin tracé pendant la pause : assaut (doré) ou flux continu (turquoise). */
+export interface MarchLine {
+  points: Point[];
+  loop: boolean;
+}
+export const FLOW_COLOR = "#5fe0d0";
+/** Sur le plan, un chemin est un trait plein fléché, avec son départ marqué ; en jeu, un pointillé discret. */
+function drawMarch(ctx: CanvasRenderingContext2D, m: MarchLine, plan: boolean, time: number): void {
+  const color = m.loop ? FLOW_COLOR : GOLD;
+  if (!plan) return drawTrain(ctx, m.points, color, time, 0.5);
+  ctx.lineJoin = ctx.lineCap = "round";
+  for (const [w, c] of [[4, INK], [2, color]] as const) {
+    ctx.lineWidth = w;
+    ctx.strokeStyle = c;
+    ctx.beginPath();
+    m.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.stroke();
+  }
+  // la pointe, à mi-chemin de la dernière étape pour ne pas se cacher sous le bâtiment
+  const [[ax, ay], [bx, by]] = m.points.slice(-2);
+  const len = Math.hypot(bx - ax, by - ay) || 1;
+  const [dx, dy] = [(bx - ax) / len, (by - ay) / len];
+  const [tx, ty] = [ax + dx * (len * 0.62), ay + dy * (len * 0.62)];
+  const tip = (r: number, c: string): void => {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.moveTo(tx + dx * r, ty + dy * r);
+    ctx.lineTo(tx - dx * r * 0.7 - dy * r, ty - dy * r * 0.7 + dx * r);
+    ctx.lineTo(tx - dx * r * 0.7 + dy * r, ty - dy * r * 0.7 - dx * r);
+    ctx.fill();
+  };
+  tip(5.4, INK);
+  tip(3.4, color);
+}
+
+/** Au départ d'un chemin, une croix : un toucher l'efface. */
+function drawMarchHandle(ctx: CanvasRenderingContext2D, m: MarchLine): void {
+  const [bx, by] = m.points[0];
+  const x = Math.round((bx - 14) / PX) * PX;
+  const y = Math.round((by - 13) / PX) * PX;
+  plate(ctx, x, y, 7, 7, m.loop ? FLOW_COLOR : GOLD, INK);
+  drawDigits(ctx, "x", x + 3.5, y + 3.5, INK, 0.5);
+}
+
 function drawPreview(ctx: CanvasRenderingContext2D, terrain: Terrain, p: Preview, time: number): void {
   for (const b of p.sources) terrain.outline(ctx, b.id, "#ffffff");
   const own = p.to?.owner === PLAYER;
@@ -294,28 +365,7 @@ function drawPreview(ctx: CanvasRenderingContext2D, terrain: Terrain, p: Preview
   const color = !p.to ? "#ffffff" : own ? "#8fd16a" : wins ? GOLD : "#ff6b5c";
   if (p.to) terrain.outline(ctx, p.to.id, color, 2);
   const lines = p.routes.length ? p.routes : p.to ? [] : p.sources.slice(-1).map((b): Point[] => [[b.x, b.y], [p.x, p.y]]);
-  for (const pts of lines) {
-    // un train de losanges qui avance vers la cible
-    const step = 4.5;
-    let carry = (time * 16) % step;
-    for (let i = 1; i < pts.length; i++) {
-      const [ax, ay] = pts[i - 1];
-      const [bx, by] = pts[i];
-      const len = Math.hypot(bx - ax, by - ay);
-      let d = carry;
-      for (; d < len; d += step) {
-        const x = Math.round((ax + ((bx - ax) * d) / len) / PX) * PX;
-        const y = Math.round((ay + ((by - ay) * d) / len) / PX) * PX;
-        ctx.fillStyle = INK;
-        ctx.fillRect(x - 1.5, y - 1, 3, 2);
-        ctx.fillRect(x - 1, y - 1.5, 2, 3);
-        ctx.fillStyle = color;
-        ctx.fillRect(x - 1, y - 0.5, 2, 1);
-        ctx.fillRect(x - 0.5, y - 1, 1, 2);
-      }
-      carry = d - len;
-    }
-  }
+  for (const pts of lines) drawTrain(ctx, pts, color, time);
 }
 
 /** La bulle de prévision : combien partent, et si ça suffit. Dessinée au-dessus de tout. */
@@ -333,7 +383,31 @@ function drawForecast(ctx: CanvasRenderingContext2D, s: GameState, p: Preview): 
   drawDigits(ctx, text, x + w / 2, y + 4.75, color, 0.7);
 }
 
-export function drawBattle(ctx: CanvasRenderingContext2D, view: View, s: GameState, fx: Fx, time: number, previews: readonly Preview[], autoMarks: readonly AutoMark[] = []): void {
+/** Ce que la main du joueur ajoute à la bataille : ordres en cours, renforts cochés, chemins. */
+export interface BattleScene {
+  previews?: readonly Preview[];
+  autoMarks?: readonly AutoMark[];
+  marches?: readonly MarchLine[];
+  /** chemins en cours de tracé */
+  drafts?: readonly MarchLine[];
+  /** la partie est figée et le joueur prépare ses chemins */
+  plan?: boolean;
+  /** bilan des assauts prévus, par cible */
+  forecasts?: readonly Preview[];
+}
+
+/** Papier calque posé sur la carte pendant le plan : on voit tout de suite que le temps est arrêté. */
+function drawTracing(ctx: CanvasRenderingContext2D, s: GameState): void {
+  const m = 400;
+  ctx.fillStyle = "rgba(24, 44, 92, 0.34)";
+  ctx.fillRect(-m, -m, s.size.w + 2 * m, s.size.h + 2 * m);
+  ctx.fillStyle = "rgba(190, 220, 255, 0.13)";
+  for (let x = -m; x < s.size.w + m; x += 10) ctx.fillRect(x, -m, PX, s.size.h + 2 * m);
+  for (let y = -m; y < s.size.h + m; y += 10) ctx.fillRect(-m, y, s.size.w + 2 * m, PX);
+}
+
+export function drawBattle(ctx: CanvasRenderingContext2D, view: View, s: GameState, fx: Fx, time: number, scene: BattleScene = {}): void {
+  const { previews = [], autoMarks = [], marches = [], drafts = [], plan = false, forecasts = [] } = scene;
   const px = view.scale * PX;
   drawSea(ctx, view, px, time);
   const terrain = terrainOf(s);
@@ -355,6 +429,8 @@ export function drawBattle(ctx: CanvasRenderingContext2D, view: View, s: GameSta
   ctx.scale(view.scale, view.scale);
   terrain.draw(ctx, time);
   drawSeaLinks(ctx, s, terrain);
+  if (plan) drawTracing(ctx, s);
+  for (const m of [...marches, ...drafts]) drawMarch(ctx, m, plan, time);
   for (const p of previews) drawPreview(ctx, terrain, p, time);
   for (const a of actorsOf(ctx, s, fx, time)) a.draw();
   for (const b of s.bases) drawGarrison(ctx, b);
@@ -362,6 +438,8 @@ export function drawBattle(ctx: CanvasRenderingContext2D, view: View, s: GameSta
   drawAlerts(ctx, s, time);
   drawSquadCounts(ctx, s);
   fx.draw(ctx);
+  if (plan) for (const m of marches) drawMarchHandle(ctx, m);
+  for (const p of forecasts) drawForecast(ctx, s, p);
   for (const p of previews) drawForecast(ctx, s, p);
   ctx.restore();
   drawGulls(ctx, view, px, time);

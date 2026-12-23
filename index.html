@@ -29,6 +29,16 @@
         <span id="auto-count" aria-live="polite"></span>
       </div>
     </div>
+    <section id="plan" class="sheet frame" hidden>
+      <h2 data-i18n="plan.title"></h2>
+      <div id="plan-tools" class="seg" role="group" data-i18n-label="plan.tools"></div>
+      <p class="note" id="plan-note"></p>
+      <div class="row">
+        <button id="plan-resume" class="btn btn-green"></button>
+        <button id="plan-clear" class="btn btn-gold" data-i18n="plan.clear"></button>
+        <button id="pause-quit" class="btn btn-blue"></button>
+      </div>
+    </section>
     <div id="intro" hidden>
       <div class="intro-card">
         <h2 id="intro-title"></h2>
@@ -197,14 +207,6 @@
           <p class="tiny" data-i18n="world.loreNote"></p>
         </div>
         <button id="lore-ok" class="btn btn-green" data-i18n="common.close"></button>
-      </div>
-    </div>
-    <div id="pause" class="modal" hidden>
-      <div class="box">
-        <div class="ribbon"><span data-i18n="pause.title"></span></div>
-        <div class="panel"><p id="pause-text"></p></div>
-        <button id="pause-resume" class="btn btn-green" data-i18n="pause.resume"></button>
-        <button id="pause-quit" class="btn btn-blue"></button>
       </div>
     </div>
     <div id="settings" class="modal" hidden>

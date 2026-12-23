@@ -28,6 +28,8 @@ export interface Squad {
   path: number[];
   /** distance déjà parcourue sur la liaison `from` → `path[0]` */
   progress: number;
+  /** la colonne ramasse les troupes de chaque territoire allié qu'elle traverse (voir marches.ts) */
+  gather?: boolean;
   x: number;
   y: number;
 }

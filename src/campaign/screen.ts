@@ -488,6 +488,7 @@ export function createCampaignScreen(host: CampaignHost) {
       orders: r.orders.length,
       gap: gaps.length ? Math.round((gaps.reduce((a, b) => a + b, 0) / gaps.length) * 10) / 10 : null,
       auto: r.auto,
+      plans: r.plans,
       cases: c.autoSlots,
       gold: c.gold,
     };
@@ -501,7 +502,8 @@ export function createCampaignScreen(host: CampaignHost) {
   }
   function readPace(): void {
     try {
-      const gaps = (JSON.parse(store(KEY_JOURNAL) ?? "[]") as { gap: number | null }[]).slice(-12).flatMap((e) => (e.gap ? [e.gap] : []));
+      // une bataille préparée à la pause ne dit rien du rythme : peu d'ordres, mais bien pensés
+      const gaps = (JSON.parse(store(KEY_JOURNAL) ?? "[]") as { gap: number | null; plans?: number }[]).slice(-12).flatMap((e) => (e.gap && !e.plans ? [e.gap] : []));
       if (gaps.length >= 3) setPace(gaps.sort((a, b) => a - b)[gaps.length >> 1]);
     } catch {
       /* journal illisible : on garde un rythme moyen */

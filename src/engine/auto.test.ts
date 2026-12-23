@@ -130,4 +130,74 @@ describe("renforts automatiques", () => {
     expect(s.squads).toHaveLength(1);
     expect(s.squads[0].path).toEqual([1, 2, 3, 4, 5]);
   });
+
+  describe("près des villages neutres", () => {
+    /** 0 (coché) touche un village neutre ; 2 fait face à l'adversaire */
+    const mixed = (village: number) =>
+      createState(
+        [
+          { x: 0, y: 0, owner: PLAYER, troops: 20, capacity: 45 },
+          { x: 20, y: 0, owner: PLAYER, troops: 5, capacity: 45 },
+          { x: 40, y: 0, owner: PLAYER, troops: 5, capacity: 45 },
+          { x: 60, y: 0, owner: ENEMY, troops: 30, capacity: 45 },
+          { x: 0, y: 20, owner: NEUTRAL, troops: village, capacity: 30 },
+        ],
+        [[0, 1], [1, 2], [2, 3], [0, 4]],
+      );
+
+    it("un territoire coché prend le village à sa portée au lieu de rester bloqué", () => {
+      const s = mixed(12);
+      makeAutoReinforce(PLAYER, () => 10, flags(0), THIRD)(s, 1);
+      expect(s.squads.map((q) => q.path)).toEqual([[4]]);
+    });
+    it("si le village est trop fort, il renforce le front face à l'adversaire", () => {
+      const s = mixed(28);
+      expect(autoStatus(s, PLAYER, [0], THIRD).active).toEqual([0]);
+      makeAutoReinforce(PLAYER, () => 10, flags(0), THIRD)(s, 1);
+      expect(s.squads.map((q) => q.path)).toEqual([[1, 2]]);
+    });
+    it("n'envoie pas deux colonnes au même village", () => {
+      const s = mixed(5);
+      const auto = makeAutoReinforce(PLAYER, () => 10, flags(0), THIRD);
+      auto(s, 1);
+      s.bases[0].troops = 20;
+      auto(s, 1);
+      expect(s.squads.map((q) => q.path[q.path.length - 1])).toEqual([4, 2]);
+    });
+    it("sans adversaire au contact, l'arrière pousse vers le bord le plus proche", () => {
+      const s = createState(
+        [
+          { x: 0, y: 0, owner: PLAYER, troops: 30, capacity: 45 },
+          { x: 20, y: 0, owner: PLAYER, troops: 5, capacity: 45 },
+          { x: 40, y: 0, owner: NEUTRAL, troops: 40, capacity: 45 },
+        ],
+        [[0, 1], [1, 2]],
+      );
+      makeAutoReinforce(PLAYER, () => 10, flags(0), THIRD)(s, 1);
+      expect(s.squads.map((q) => q.path)).toEqual([[1]]);
+    });
+  });
+
+  it("aide d'abord le front le plus menacé, même s'il est un peu plus loin", () => {
+    const s = createState(
+      [
+        { x: 0, y: 0, owner: PLAYER, troops: 30, capacity: 60 },
+        { x: 20, y: 0, owner: PLAYER, troops: 40, capacity: 60 },
+        { x: 0, y: 26, owner: PLAYER, troops: 4, capacity: 60 },
+        { x: 40, y: 0, owner: ENEMY, troops: 5, capacity: 60 },
+        { x: 0, y: 50, owner: ENEMY, troops: 40, capacity: 60 },
+      ],
+      [[0, 1], [0, 2], [1, 3], [2, 4]],
+    );
+    makeAutoReinforce(PLAYER, () => 10, flags(0), THIRD)(s, 1);
+    expect(s.squads.map((q) => q.path)).toEqual([[2]]);
+  });
+
+  it("une petite place envoie une fois pleine, même si le seuil dépasse sa capacité", () => {
+    const s = chain(3, 4);
+    s.bases[0].capacity = 25;
+    s.bases[0].troops = 25;
+    makeAutoReinforce(PLAYER, () => 30, flags(0), THIRD)(s, 1);
+    expect(s.squads).toHaveLength(1);
+  });
 });
