@@ -27,7 +27,7 @@ export const EN: Record<Key, string> = {
   "set.off": "Off",
   "set.journal": "Copy my play log",
   "set.journalDone": "Log copied ✓",
-  "set.journalPrompt": "Copy this play log:",
+  "set.journalPrompt": "Copy this text:",
   "set.install": "Install the game",
   "set.installIos": "On iPhone and iPad: tap Share, then “Add to Home Screen”.",
 

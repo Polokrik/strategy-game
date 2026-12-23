@@ -244,3 +244,46 @@ La carte jointe par Paul montre des **provinces historiques** (Flandre-Artois, G
 ## Campagne Monde
 
 Mode distinct, commencé le 15 novembre 2026 (tranche 1). Décisions, règles, mesures et limites : `docs/WORLD_CAMPAIGN.md` ; jalons et tests : `docs/WORLD_ROADMAP.md`.
+
+## Refonte de décembre 2026 : pixel art complet, échelle de niveaux, deux langues
+
+Demande de Paul : « un jeu cool et addictif sur mobile et browser web en anglais et français », carte blanche.
+
+**Ce qui change pour le joueur**
+- Tout est en pixel art, sur une seule grille : terrain, décor, mer, cartes de campagne, menus, écran de fin (`docs/STYLE.md`).
+- L'onglet Chapitres devient **Jouer** : les six leçons, puis une échelle de niveaux générés sans fin, une forteresse tous les cinq niveaux, trois étoiles (gagner, sous le temps, peu de territoires perdus).
+- **Pièces et améliorations permanentes** (garnison, moissons, bottes, remparts), réservées à cette échelle : c'est le « solo rapide » permanent prévu avec Paul. Rien ne s'achète avec de l'argent.
+- **Défi du jour** : une carte par date, sans améliorations, pour que les temps se comparent. Série de jours, partage en texte.
+- Nouveaux gestes : balayer plusieurs territoires, plusieurs doigts à la fois, prévision des arrivées avant de lâcher, vitesse ×2.
+- Une main montre le geste dans les leçons 1 et 4, jusqu'à ce que le joueur l'ait fait.
+- Français et anglais, au choix du navigateur puis des réglages. Son, musique et vibrations réglables.
+- La version web s'installe sur l'écran d'accueil et fonctionne hors ligne (`public/`).
+
+**Campagne France**
+- Mercenaires : +6 troupes par compagnie pour la prochaine bataille jouée, de 20 à 80 or, quatre au plus. Ils donnent un usage à l'or, qui dormait.
+- Les rivaux reçoivent aussi les époques, avec quatre provinces de retard (`RIVAL_LAG`).
+- Deux attaques annoncées au plus contre la Couronne par tour (`MAX_THREATS`). Un camp réduit à une ou deux provinces faiblit une fois que le royaume en a tenu douze. La défense sans le joueur s'améliore à chaque époque.
+- L'estimation de victoire se calcule par petites tranches : elle figeait les téléphones, et ignorait les bonus d'époque.
+
+**Mesures (bots, mercenaires compris, 70 tours au plus)**
+
+| Campagne | Bot | Difficulté | Résultat |
+|---|---|---|---|
+| Philippe Auguste | 2,6 s | Normal | gagnée en 5 à 6 tours (3 parties sur 3) |
+| Philippe Auguste | 4 s | Facile | gagnée en 6 tours (3 sur 3) |
+| La France se fait | 2,6 s | Facile | gagnée en 30 à 38 tours (3 sur 3) |
+| La France se fait | 4 s | Zen | gagnée en 40 à 42 tours (3 sur 3) |
+| La France se fait | 2,6 s | Normal | pas finie en 70 tours, 12 à 18 provinces (0 sur 3) |
+| La France se fait | 4 s | Facile | pas finie en 70 tours, 17 à 21 provinces (0 sur 3) |
+
+Trois parties par ligne : c'est un ordre de grandeur. Le bot ne balaie pas et ne sait pas intercepter exprès, donc un joueur fait mieux. Si la grande campagne s'enlise aussi en jouant, baisser Normal (1,25) avant de toucher au reste.
+
+Échelle de niveaux : un bot à 2,6 s gagne presque tous les niveaux ordinaires jusqu'au 45 et bute sur les forteresses à partir du 30 ; un bot à 4 s peine dès le 26. Le défi du jour est gagné à 100 % à 2,6 s et 48 % à 4 s.
+
+**Défauts trouvés en relisant, corrigés**
+- La bataille continuait après l'élimination du joueur, tant que les IA se battaient entre elles.
+- Sur ordinateur, la carte de bataille n'occupait qu'une bande : elle se couche maintenant (`engine/orient.ts`).
+- Les sommets ne trouvaient jamais leur place sur les cartes ; une falaise apparaissait en pleine terre près du Rhin.
+- Le partage du défi échouait en silence quand l'appareil le refusait.
+
+**Non vérifié** : aucun essai sur un vrai téléphone ; les sons ont été contrôlés par leurs niveaux (crête sous 0,7, pas de saturation), pas à l'oreille.

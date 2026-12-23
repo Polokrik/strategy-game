@@ -29,15 +29,19 @@ C'est la probabilité réellement tirée par la résolution automatique : le pou
 Une bataille **jouée** ne suit pas ce pourcentage : son issue dépend du joueur. Les deux camps y démarrent avec des
 forces tirées du même ratio (`startingForces`).
 
-La puissance vaut 1 pour tous en tranche 1 (`powerOf`). C'est par elle que l'« avancée » (savoirs, équipement) pèsera en tranche 2.
+La puissance (`powerOf`) vient de l'outillage : +15 % par niveau. C'est ainsi que l'« avancée » d'un peuple pèse sur ses chances.
 
-## Règles de la tranche 1
+## Règles en vigueur
 
-- Une région entretient `30 + 0,4 × surface` troupes. Une société démarre à pleine capacité, une communauté locale à 20 % et plafonne à 35 %.
-- Chaque tour, une région regagne 35 % de l'écart à sa capacité (10 % pour une communauté locale). PROPOSÉ : la croissance est par tour, pas par année, alors que les tours n'ont pas tous la même durée.
-- On n'attaque que les régions voisines de son territoire. Une seule traversée maritime existe (Plaine du Nord ↔ sud de la Grande-Bretagne).
+- **Capacité** : `40 + 2,8 × √surface` troupes par région. Une société démarre à pleine capacité, une communauté locale à 30 % et plafonne à 50 %.
+- **Croissance** : chaque tour, une région regagne 26 % de l'écart à sa capacité (6 % pour une communauté locale), moins si le territoire est vaste : `cohésion = 1 / (1 + 0,09 × (régions − 4))` au-delà de quatre. PROPOSÉ : la croissance est par tour, pas par année.
+- **Surnombre** : une armée plus grosse que ce que la région nourrit perd 40 % de l'excédent par tour.
+- **Fatigue** : les troupes qui ont combattu ne repartent pas avant le tour suivant.
+- **Savoirs** (ABSTRACTION) : greniers (+15 % de capacité), outillage (+15 % de puissance), conseil (+7 points de croissance), six niveaux chacun, au prix de `6 + 5 × niveau`. Un peuple gagne `2 + ⌊1,5 × √régions⌋` points par tour. Les rivaux apprennent aussi.
+- **Attaques contre le joueur** : elles s'annoncent et attendent sa réponse, jouer la défense ou résoudre avec la chance affichée. Sans réponse, elles se résolvent à la fin du tour.
+- On n'attaque que les régions voisines. Une seule traversée maritime existe (Plaine du Nord ↔ sud de la Grande-Bretagne).
 - Victoire : l'attaquant perd 50 à 100 % de l'effectif des défenseurs ; le reste occupe la région. Échec : il perd 50 à 90 % des troupes envoyées, les survivants rentrent.
-- Les autres sociétés suivent **les mêmes règles** : au plus une attaque par tour, avec 60 % de leurs troupes disponibles, si la chance atteint 60 %.
+- Les autres sociétés suivent les mêmes règles, avec deux attaques par tour au plus.
 - Fin : victoire quand tout le théâtre est tenu, défaite sans région.
 
 ## Interfaces
@@ -47,16 +51,17 @@ La puissance vaut 1 pour tous en tranche 1 (`powerOf`). C'est par elle que l'« 
 - `rules.ts` : `newWorld`, `winChance`, `playerAttack`, `endTurn`, `serialize` / `deserialize`.
 - `battle.ts` : `BattleContext` (deux forces, une taille de terrain) → `LevelDef` du moteur. Le moteur ne connaît ni date ni société.
 - `screen.ts` : l'écran, branché au jeu par `WorldHost` (`playBattle`, `show`, `layout`).
-- Sauvegarde : clé `conquete.monde`, `version: 1`. Une sauvegarde d'une autre version est refusée, jamais migrée en silence.
+- Sauvegarde : clé `conquete.monde`, `version: 2`. Une sauvegarde `version: 1` est convertie (savoirs à zéro, aucune attaque en attente) ; toute autre version est refusée.
 
-## Mesures (tranche 1)
+## Mesures
 
-- Un bot naïf (attaque avec 60 % de ses troupes dès 70 % de chance, 8 graines, 120 tours) : selon le départ, de l'élimination au tour 6 à la victoire au tour 33. Les départs à une seule voisine (Armorique) sont nettement plus durs.
-- 300 tours simulés sans effectif négatif, fractionnaire ou hors capacité (test). Avancer avec ou sans sauvegarde à chaque tour donne la même histoire (test).
+- **Durée** : un bot sans talent particulier gagne en 14 à 30 tours depuis l'Armorique, le Bassin parisien et le haut Danube (30 parties, 1 défaite) ; un bot plus adroit, en 13 à 21 tours (30 parties, aucune défaite). Environ 1,3 attaque par tour contre le joueur.
+- **Chance affichée contre bataille jouée** : à rapport de forces égal (50 % affichés), des bots décidant toutes les 3,3 à 4 s gagnent 57 à 79 % des attaques et 31 à 48 % des défenses. Le handicap de l'adversaire (`foeHandicap`) suit le rapport de forces pour garder les deux proches. Un joueur rapide fera mieux que l'affichage.
+- 300 tours simulés sans effectif négatif, fractionnaire ou hors capacité (test). Avancer avec ou sans sauvegarde donne la même histoire (test).
 
 ## Limites connues
 
 - Aucune donnée historique n'est encore dans le jeu : ni sociétés, ni unités, ni techniques. Les rapports R1 et R2 n'ont pas de références utilisables (jetons internes sans URL).
-- Les attaques des autres sociétés contre le joueur sont résolues automatiquement, sans annonce ni défense jouée.
-- Pas d'économie, de techniques, d'exploration, de diplomatie, ni d'avance automatique de plusieurs tours.
+- Pas d'économie au-delà des savoirs, ni d'exploration, de diplomatie, d'avance automatique de plusieurs tours.
+- Le mode est probablement trop court : une partie se gagne vers 2000 av. J.-C., alors que le calendrier va jusqu'en 2026.
 - La carte est une coupe rectangulaire : la péninsule italienne et l'Afrique du Nord sont hors théâtre.

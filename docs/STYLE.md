@@ -1,110 +1,71 @@
 # Guide de style : Conquête
 
-**Direction** : lisibilité d'un jeu de territoires sur mobile (flat, couleurs de camp nettes) habillée d'un charme cartoon à la Civilization (contours épais, ombres dessinées, rubans, boutons 3D, polices rondes). Une couleur = un camp ; tout le reste de l'interface est neutre (lavande, encre) pour ne jamais concurrencer les camps.
+**Direction** : un petit monde en pixel art, coloré et vivant, posé sur du parchemin. Une couleur = un camp ; l'interface reste neutre (parchemin, encre, nuit) pour ne jamais concurrencer les camps.
 
-Source unique des valeurs : `src/theme.ts` (le canvas lit les constantes, le CSS lit les variables `--*` posées par `applyTheme()`).
+Tout est dessiné par le code, sans fichier image. Source unique des couleurs : `src/theme.ts` (le canvas lit les constantes, le CSS lit les variables `--*` posées par `applyTheme()`).
 
-## Références et emprunts
+## Une seule grille
 
-Captures de State.io fournies par Paul comme référence d'**usages** (pas d'assets).
+- En bataille, un pixel d'art vaut `PX = 0,5` unité du monde. Sur les cartes de campagne et du Monde, `RES = 3` pixels d'art par unité.
+- Rien ne se pose entre deux pixels et rien n'est lissé : sprites, chiffres, terrain et particules partagent la grille.
+- Les effectifs utilisent des chiffres dessinés à la main (`digits.ts`) : dans la police pixel, le 2 et le 8 se confondaient.
 
-| Emprunté (comportement) | Pourquoi |
-|---|---|
-| Troupes en **flux de points** | la quantité se lit à l'œil ; deux flux qui se croisent rendent l'interception évidente |
-| **Palier d'un territoire = amas de disques** (1, 2, 3) | prépare village / ville / capitale (design doc) |
-| **Barre de répartition** des territoires en haut | on voit la boule de neige d'un coup d'œil |
-| Accueil : **carte en haut, piste de chapitres, gros bouton vert** | un seul geste pour jouer |
-| Fin de partie : **ruban, laurier, mascotte au drapeau, confettis** | récompense émotionnelle, sans monnaie |
-| Fiche de commandant (compétence, niveau, recharge) | patron de l'écran des **jokers** (phase 3) |
+## Terrain (`terrain.ts`)
 
-**Volontairement non repris** : pubs, gemmes, pièces, boutique, packs, « x3 avec une vidéo » (le design doc interdit toute monétisation), et tout asset de State.io (logo, personnages, noms). Les améliorations achetées par monnaie (garnison, production, capacité) ne sont pas reprises non plus : elles décaleraient l'équilibrage chapitre par chapitre.
+- Le sol est peint pixel par pixel : côtes déformées par un bruit, trame à la place des dégradés, falaise sous les côtes sud, eau peu profonde, écume animée.
+- Une province prise se remplit comme une vague partie de l'attaquant.
+- Le décor (arbres, collines, sommets, roseaux, pierres levées) dépend de la région. Les plus grands sont placés d'abord, jamais sous un bâtiment ni sous un nom.
+- Les interstices entre polygones sont recousus (`sew`), sinon une falaise apparaît en pleine terre.
 
-## Tokens
+## Unités et bâtiments (`sprites.ts`)
 
-### Couleurs de camp (`OWNER`)
+- Contour encre ajouté automatiquement autour de chaque sprite.
+- Bâtiment selon la capacité : hutte, bourg, château. Garnison sur une plaque à la couleur du camp, avec une jauge.
+- Les troupes marchent en colonne derrière un porte-étendard. Cavaliers, arbalétriers et canon apparaissent avec l'époque.
 
-| Camp | Remplissage | Foncé (disques, flux) |
-|---|---|---|
-| Neutre | `#e0d9c6` | `#8f8672` |
-| Joueur (bleu) | `#6bb6ff` | `#1d5fae` |
-| IA 1 (corail) | `#ff8a73` | `#a8301f` |
-| IA 2 (ambre) | `#ffcf66` | `#a86d00` |
-| IA 3 (violet) | `#c99cf0` | `#6b2f9e` |
+## Couleurs de camp (`OWNER`)
 
-Mer : dégradé `#e8eef4` → `#cddae6`, vagues discrètes. Encre : `#2b2a3a`. Or (interception, sélection) : `#ffc83d`.
+| Camp | Terre | Plaque | Blanc sur plaque |
+|---|---|---|---|
+| Joueur (bleu) | `#5aa2ff` | `#1c4fb4` | 7,4 |
+| Rouge | `#ff7a66` | `#a8281f` | 7,0 |
+| Ambre | `#ffc857` | `#a86400` | 4,7 |
+| Violet | `#c48cf2` | `#62289a` | 9,2 |
+| Sans maître, en bataille | `#b9d08b` | plaque claire, chiffres encre | — |
+| Sans maître, en campagne | `#e2d8bd` | plaque claire, chiffres encre | — |
 
-### Interface
+Les rapports de contraste sont calculés selon WCAG ; 4,5 est le seuil pour un texte courant.
 
-Lavande `lav-50/100/300/500`, bleu `blue-500/700`, vert `green-400/600/800`, or `gold-300/500/700`, rouge `red-500/700`, nuit `night-900` (fond de l'écran de fin).
+## Interface
 
-### Typographie
+- Panneaux en parchemin, coins entaillés d'un pixel, contour encre, ombre portée pleine. Aucun arrondi, aucun flou.
+- Bouton vert : l'action principale. Bleu : avancer ou revenir. Doré : dépenser. Rouge : remplacer ou perdre.
+- **Lilita One** pour les titres et boutons, **Fredoka** pour le texte, **Pixelify Sans** pour les mots dans la bataille. Les trois sont embarquées.
+- Icônes en pixel art (`icons.ts`), posées dans la page par `data-icon`.
 
-- Titres, boutons, rubans, chiffres d'état : **Lilita One** (400)
-- Chiffres de la carte, texte courant : **Fredoka** (500/600/700)
-- Les deux sont embarquées (`@fontsource`), donc disponibles hors ligne.
+## Mouvement et son
 
-### Forme
+- Chaque geste a une réponse : un son, un mouvement, une vibration courte sur téléphone. Les trois se coupent dans les réglages.
+- Un assaut secoue le bâtiment et projette des éclats aux couleurs de l'attaquant ; une prise lève un anneau, un mot et une vague de couleur.
+- Bruitages et musique sont synthétisés. Rien ne sonne avant le premier toucher, tout se tait en arrière-plan.
+- `prefers-reduced-motion` coupe les confettis et les transitions.
 
-Contours `3px` encre sur les éléments d'interface, `0,7` unité monde sur la carte. Ombre « dessinée » sous chaque élément (décalage vers le bas, sans flou) plus une ombre diffuse légère. Rayons : 18–22 px (cartes, boutons), cercle pour les pastilles.
+## Mise en page
 
-## Carte
+- Portrait : carte en haut, commandes en bas. Large (≥ 560 px et paysage) : commandes dans une colonne à droite, et les cartes de bataille se couchent, joueur à gauche.
+- La carte se cadre sur la terre réelle, pas sur un rectangle théorique, et se recadre seule quand un panneau change de taille.
 
-- **Territoire** : polygone rempli de la couleur du camp, contour encre à 55 %, ombre portée, écume blanche autour des terres. Les territoires neutres portent quelques arbres et collines (décor fixe, graine = id).
-- **Marqueur** : un disque principal avec les troupes (blanc sur foncé, encre sur blanc pour le neutre) et 0, 1 ou 2 disques annexes selon la capacité (30 / 45 / 60).
-- **Troupes** : flux de points (1 point pour ~2,5 troupes, 14 au plus) dans la couleur foncée du camp, effectif en pastille.
-- **Interception** : étoile de bande dessinée dorée qui tourne et s'efface en 0,8 s.
-- **Glisser** : territoire de départ entouré de blanc ; trajet en blanc avec contour encre et pointe de flèche ; croix rouge si la cible est inatteignable.
-- **Traversées maritimes** : pointillés blancs.
-- **Renforts automatiques** : pastille à double chevron sur chaque territoire coché (verte : il envoie ; grise : en attente, au front ou seuil sur Off). Un toucher sur son propre territoire le coche ou le décoche.
+## Textes
 
-## Carte de campagne
+- Tutoiement partout en français. Une phrase par idée, le verbe d'abord.
+- Une chance ou une difficulté ne se lit jamais par la couleur seule : toujours un nombre, des points ou un mot.
+- En français, la ponctuation double reste collée au mot (`tight`).
 
-- Provinces remplies de la couleur de leur camp (`FACTION` dans `theme.ts` : Couronne = bleu du joueur, Plantagenêts corail, Flandre ambre, Saint-Empire turquoise, Toulouse rose, Bourgogne violet, Champagne menthe, indépendants beige), contour encre, écume et ombre portée comme en bataille.
-- **Provinces attaquables** : halo doré qui pulse. **Province choisie** : contour blanc épais. **Objectif du scénario** : étoile dorée sur le nom.
-- Noms en Fredoka 700 avec halo blanc, coupés au trait d'union dans les petites provinces. Traversée maritime en pointillés blancs.
-- Fiche de province en bas (camp, nom, note historique, **Attaquer** / **Passer le tour**), bandeau du haut (année et tour, objectif), chronique en écran sombre avec ruban.
+## Références
 
-## Composants
+Les captures de State.io fournies par Paul ont servi de référence d'**usages** (barre de répartition, piste de niveaux, écran de fin), jamais d'assets. Publicités, gemmes, boutique, packs et niveau global n'ont pas été repris.
 
-| Composant | Variantes | États |
-|---|---|---|
-| Bouton `.btn` | vert (action principale), bleu (secondaire) | repos, appui (s'enfonce de 4 px), focus clavier (anneau or) |
-| Bouton rond `.round` | retour | repos, focus |
-| Carte `.card` | texte du chapitre | — |
-| Piste de chapitres `.node` | à faire, **terminé** (vert, ✓), **courant** (or, agrandi) | repos, courant (`aria-current`) |
-| Ruban `.ribbon` | victoire (bleu), défaite (rouge) | — |
-| Barre de répartition `#share` | un segment par camp, neutre inclus | largeur animée |
-| Sélecteur de renforts `#auto` | Off / 10 / 20 / 30 | `aria-pressed` |
+## Limites connues
 
-## Accessibilité (état des lieux)
-
-Rapports de contraste mesurés :
-
-| Paire | Rapport | Verdict |
-|---|---|---|
-| blanc sur disque joueur / corail / violet | 6,4 / 6,8 / 8,3 | AA |
-| blanc sur disque ambre | 4,3 | AA texte large uniquement |
-| encre sur disque neutre blanc | 14 | AAA |
-| encre sur panneau lavande | 11,4 | AAA |
-| blanc sur bouton vert (bas / haut du dégradé) | 4,75 / 2,7 | texte large avec contour sombre ; le haut est limite |
-| encre (contours) sur la mer | ~11 | les territoires tiennent par leur contour, pas par leur remplissage |
-
-- Cibles tactiles : boutons ≥ 44 px (retour 44, chapitres 46, seuils 44) ; zone de toucher d'un territoire = 19 unités autour du centre.
-- Focus clavier visible, `prefers-reduced-motion` coupe les confettis et les transitions.
-- **Limites connues** : les camps ne se distinguent que par la couleur (daltonisme) ; atténuation prévue : un emblème par camp dans le disque principal. Le plateau (canvas) n'est pas exposé aux lecteurs d'écran.
-
-## Questions ouvertes
-
-- Ce mélange (lisibilité State.io + charme Civilization) est-il le bon dosage ? Plus « Civilization » voudrait dire parchemin, ornements, palette plus chaude.
-- Mascotte : dessin maison provisoire.
-- Sons et retours haptiques : rien de prévu pour l'instant.
-
-
-## Campagne : or, menaces, missions, pause
-
-- **Or** : pastille avec une pièce (rond doré à contour encre) ; même pièce dans les récompenses de mission et les prix. Bouton **doré** (`btn-gold`) pour les achats (forteresse), vert pour l'action principale, bleu pour passer.
-- **Attaque annoncée** : flèche en arc de la couleur foncée de l'attaquant, pointillés qui avancent ; plus épaisse et accompagnée d'un triangle d'alerte rouge quand elle vise la Couronne.
-- **Verdict d'une attaque (animation de fin de tour)** : coche si la province change de main, croix si l'attaque est repoussée ; vert si c'est bon pour la Couronne, rouge si c'est mauvais, ambre entre deux autres camps.
-- **Forteresse** : petit château gris sous le nom de la province, un par niveau (3 au plus).
-- **Difficulté** : cinq niveaux, du vert (facile) au rouge (très dur), cinq points pleins ou vides et un mot (Facile, Abordable, Disputé, Dur, Très dur). Ne jamais donner la difficulté par la couleur seule.
-- **Pause / Missions** : mêmes écrans sombres que la chronique (ruban, panneau lavande).
+- Les camps ne se distinguent que par la couleur. Un emblème par camp reste à faire pour les joueurs daltoniens.
+- Le plateau (canvas) n'est pas exposé aux lecteurs d'écran.

@@ -212,14 +212,20 @@ export function createArcade(host: ArcadeHost) {
       time: fmtTime(p.daily.time),
       streak: p.daily.streak > 1 ? t("daily.shareStreak", { n: p.daily.streak }) : "",
     });
-    try {
-      if (navigator.share) await navigator.share({ text });
-      else {
-        await navigator.clipboard.writeText(text);
-        toast(t("daily.copied"));
+    if (navigator.share) {
+      try {
+        await navigator.share({ text });
+        return;
+      } catch (e) {
+        if (e instanceof DOMException && e.name === "AbortError") return; // le joueur a refermé la feuille de partage
       }
+    }
+    // pas de partage sur cet appareil : on copie, et à défaut on montre le texte à copier
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(t("daily.copied"));
     } catch {
-      /* partage annulé */
+      window.prompt(t("set.journalPrompt"), text);
     }
   }
 

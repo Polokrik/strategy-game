@@ -267,7 +267,7 @@ export const hand = (): Sprite =>
 
 /* ---------- décor ---------- */
 
-export type DecorKind = "pine" | "oak" | "rock" | "hill" | "peak" | "reed" | "bush" | "stones";
+export type DecorKind = "pine" | "oak" | "rock" | "hill" | "peak" | "crag" | "reed" | "bush" | "stones";
 const PINE = ["....l....", "...lgg...", "...lgd...", "..lggdd..", "..lgggd..", ".lgggddd.", "..lggdd..", ".llgggdd.", "lggggdddd", "....k....", "....k...."];
 const OAK = ["...llgg...", ".lllgggg..", ".llggggdg.", "llgglggggd", "lgggggggdd", ".gggdgggd.", "..gddddd..", "....kk....", "....kk...."];
 const BUSH = [".llgg.", "llgggd", "lggddd", ".gddd."];
@@ -278,6 +278,7 @@ const PEAK = [
   ".......w..........", "......www.........", ".....wwwWW........", ".....wwwWWd.......", "....wwmWWdd...w...", "...wlmmwWddd.www..", "...llmmmmddddwWWd.", "..llmmmmmdddwwWddd",
   ".lllmmmmmddllmmddd", ".llmmmmmmddlmmmddd", "llmmmmmmmdllmmmddd", "llmmmmmmmdlmmmdddd",
 ];
+const CRAG = ["....w.....", "...wwW....", "..lwwWd...", "..lmmWdw..", ".llmmddwW.", ".lmmmddmdd", "llmmmddmdd", "lmmmmddmdd"];
 const REED = ["l..l.", "l.gl.", "lgg.g", ".gg.g", ".gggg"];
 const LEAF = { l: "#8fd16a", g: "#4f9e4a", d: "#2f7440", k: "#7a4f2c" };
 const LEAF_PINE = { l: "#5fb274", g: "#2f8558", d: "#1f6148", k: "#6b4526" };
@@ -295,6 +296,7 @@ export const DECOR: Record<DecorKind, { w: number; h: number; img: () => Sprite 
   rock: decor("rock", ROCK, GREY, "#4b4654"),
   hill: decor("hill", HILL, { l: "#c9d79a", m: "#9fb572", d: "#7b9158" }, "#4d5f42"),
   peak: decor("peak", PEAK, GREY, "#4b4654"),
+  crag: decor("crag", CRAG, GREY, "#4b4654"),
   reed: decor("reed", REED, LEAF, "#234a34"),
   stones: decor("stones", STONES, GREY, "#4b4654"),
 };

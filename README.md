@@ -1,76 +1,77 @@
 # Conquête
 
-Prototype de bataille (phase 1 du design doc) : un « Risk simplifié » en temps réel. On glisse d'une base à l'autre pour envoyer la moitié des troupes ; le plus grand nombre gagne.
+*English version below.*
 
-Les batailles se jouent sur une **carte de territoires** façon mappemonde : des régions avec des frontières, des mers, des îles reliées par des traversées maritimes (pointillés). On attaque un territoire voisin, ou on traverse ses propres territoires pour rejoindre le front.
+Un jeu de conquête en temps réel, au doigt ou à la souris, en pixel art, en français et en anglais. On glisse d'un territoire à l'autre pour envoyer la moitié de ses troupes ; le plus grand nombre l'emporte. Pas de pub, pas d'achat, pas de compte, aucun appel réseau.
 
-**Twist du prototype : les troupes sont interceptables en transit.** Deux troupes ennemies qui se croisent sur la même frontière s'annulent, la plus grosse survit diminuée (un flash marque le choc). Seule la frontière compte, pas la géométrie : deux trajets qui se croisent à l'écran sans partager de frontière ne s'interceptent pas.
+## Jouer
 
-## Campagne « histoire de France »
+**Le plus simple : ouvrir `Conquete.html`** d'un double-clic. Tout le jeu est dans ce fichier : ni Node, ni installation, ni réseau.
 
-Onglet **Campagne** du menu. Une carte par tours des 26 provinces d'Ancien Régime : en 1180 la Couronne ne tient que trois provinces, à toi de reconstruire le royaume. Les attaques adverses sont **annoncées un tour à l'avance** (flèches) : à chaque tour tu choisis une bataille, **attaquer** une province ou **défendre** une province menacée ; le reste se résout sans toi. Tu gagnes de l'or (revenu, butin, missions) pour poser des **forteresses**. Deux scénarios (5 provinces, ou toute la France), cinq difficultés, sauvegarde automatique. Détail, découpage et mesures : `DESIGN.md`.
+Sous Windows, `jouer.bat` installe au premier lancement puis ouvre le jeu ; `mettre-a-jour.bat` récupère la dernière version (`git pull`) puis le lance. Ces deux-là demandent Node.js.
 
-Les provinces sont construites en fusionnant des départements actuels (`tools/build-france.py`, nécessite `pip install shapely`, génère `src/data/france.json`). Le tableau départements → provinces est approximatif et les dates historiques (`src/campaign/france.ts`) sont à vérifier.
+## Les gestes
 
-## Campagne Monde (tranche 1)
+- **Glisser** d'un de tes territoires vers une cible : la moitié des troupes part. Les pions dorés montrent la route, l'étiquette compare ce qui arrive à ce qui attend.
+- **Balayer** plusieurs de tes territoires avant de finir sur la cible : ils partent tous ensemble.
+- Plusieurs doigts peuvent donner des ordres en même temps.
+- **Renforts auto** : active-les, puis touche les territoires qui enverront leurs troupes au front tout seuls.
+- Deux troupes ennemies sur la même route se percutent : la plus grosse passe, diminuée.
 
-Onglet **Monde**. Europe de l'Ouest en 3000 av. J.-C. : 28 régions naturelles, sans royaumes. Tu choisis ta région, tu envoies une part de tes troupes sur une voisine, tu **joues** la bataille ou tu la **résous** avec la chance affichée (tirée du rapport de forces, plafonnée à 90 %). Le temps avance à chaque tour selon la période (50 ans au début), que tu conquières ou non. Les régions, les peuples et les chiffres sont des abstractions de jeu : aucune donnée historique n'est encore intégrée. Détail : `docs/WORLD_CAMPAIGN.md`, `docs/WORLD_ROADMAP.md`, `docs/HISTORICAL_DATA_POLICY.md`.
+## Les quatre onglets
 
-## Style
+- **Jouer** : une échelle de niveaux sans fin. Six leçons, puis des cartes générées, une forteresse tous les cinq niveaux, trois étoiles par niveau. Les pièces gagnées achètent des améliorations permanentes. S'y ajoute un **défi du jour**, la même carte pour tout le monde, avec série de jours et résultat à partager.
+- **Campagne** : l'histoire de France, au tour par tour, sur 26 provinces. Les attaques adverses sont annoncées ; à chaque tour tu attaques, tu défends ou tu passes. L'or paie forteresses, cases de renfort et mercenaires. Trois scénarios, cinq difficultés, une sauvegarde par scénario.
+- **Monde** : l'Europe de l'Ouest à partir de 3000 av. J.-C., 28 régions. Tu choisis combien de troupes envoyer, la chance affichée vient du rapport de forces, et tu joues la bataille ou tu la résous.
+- **Armée** : les améliorations du mode Jouer et les unités de la campagne.
 
-Lisibilité State.io sur la carte, charme cartoon type Civilization dans l'habillage. Voir `docs/STYLE.md`. Troupes en flux de points, paliers de territoire en amas de disques, barre de répartition des territoires.
+Les améliorations permanentes ne servent que dans l'échelle de niveaux : ni le défi du jour ni les campagnes n'en tiennent compte.
 
-## Garde-fous anti-boule de neige
-
-- **Fatigue d'empire** : au-delà de 4 territoires, chaque territoire produit un peu moins (pour tout le monde).
-- **Les IA ciblent le leader** : elles s'en prennent davantage au camp qui domine.
-- **Handicap de production des IA** par chapitre (`handicap` dans `level.ts`) : c'est le réglage de difficulté.
-- **Prolongation** (filet de sécurité contre les impasses) : après 5 min, le plafond de troupes rétrécit.
-
-## Chapitres
-
-1. Premiers pas : glisser, capturer. 1 IA défensive.
-2. Traversées : îles et traversées maritimes. 1 IA défensive.
-3. Interception : 1 IA agressive.
-4. Renforts : renforts automatiques bornés (un territoire sur six, à cocher, seuil 10 / 20 / 30). 1 IA opportuniste.
-5. Deux adversaires : opportuniste + défensive.
-6. Trois adversaires : agressive + opportuniste + défensive.
-
-Trois personnalités d'IA, même moteur, paramètres différents (`src/engine/ai.ts`). Chaque chapitre introduit une seule notion.
-
-## Lancer
-
-**Le plus simple : ouvrir `Conquete.html`** (double-clic). Tout le jeu est dans ce fichier : ni Node, ni installation, ni réseau. Il est régénéré par `npm run build:single` et doit l'être à chaque changement du jeu.
-
-Sous Windows : double-clic sur `jouer.bat` (installe au premier lancement, puis ouvre le jeu dans le navigateur). `mettre-a-jour.bat` récupère la dernière version puis lance le jeu. Node.js doit être installé.
+## Développer
 
 ```bash
 npm install
-npm run dev     # http://localhost:5173, ouvrable depuis le téléphone sur le même réseau
-npm test        # tests du moteur
-npm run build
+npm run dev            # http://localhost:5173, ouvrable depuis un téléphone du même réseau
+npm test
+npm run build          # version web, dans dist/ (installable, jouable hors ligne)
+npm run build:single   # régénère Conquete.html : à refaire à chaque changement du jeu
 ```
 
-## Structure
+| Dossier | Rôle |
+|---|---|
+| `src/engine/` | moteur de bataille pur : règles, IA, cartes générées, leçons |
+| `src/arcade/` | échelle de niveaux, défi du jour, pièces et améliorations |
+| `src/campaign/` | campagne France : règles, données, textes, carte, écran |
+| `src/world/` | campagne Monde : calendrier, règles, carte, écran |
+| `src/i18n/` | dictionnaires français et anglais |
+| `src/battle.ts` | l'écran de bataille : gestes, pause, vitesse, renforts |
+| `src/terrain.ts`, `sprites.ts`, `sea.ts`, `fx.ts`, `digits.ts`, `render.ts` | le rendu pixel art, entièrement dessiné par le code |
+| `src/audio.ts`, `tunes.ts` | bruitages et musique, entièrement synthétisés |
+| `src/main.ts` | le chef d'orchestre : modes, cadrage, menus, boucle |
+| `dev/` | planche de contrôle des sprites, fabrique des icônes |
 
-- `src/engine/` : moteur pur (aucune dépendance au navigateur), testé avec vitest.
-  - `sim.ts` règles : production, envoi, arrivée, interception, fatigue, prolongation, victoire
-  - `mapgen.ts` génère les cartes de territoires (Voronoï, mers, îles)
-  - `ai.ts` IA paramétrable : personnalités, attaques coordonnées sur une même cible
-  - `auto.ts` renforts automatiques
-  - `level.ts` chapitres, cartes, handicaps de difficulté
-- `src/campaign/` : la campagne. `campaign.ts` règles (pures, testées), `france.ts` données historiques, `render.ts` dessin de la carte. `src/data/france.json` : géométrie générée.
-- `tools/build-france.py` : génère la géométrie des provinces.
-- `src/main.ts` : écrans, entrée tactile (pointer events), boucle à pas fixe. `src/render.ts` : dessin de la carte. `src/theme.ts` : tokens de style. `src/hero.ts` : mascotte et confettis.
+Pour ajouter un texte : une clé dans `src/i18n/fr.ts` et la même dans `en.ts`. TypeScript et les tests refusent une clé, un trou ou une traduction oubliés.
 
-## Stack
+Documents : `DESIGN.md` (décisions et mesures), `docs/STYLE.md` (direction artistique), `docs/WORLD_CAMPAIGN.md`, `docs/WORLD_ROADMAP.md`, `docs/HISTORICAL_DATA_POLICY.md`.
 
-Web (TypeScript, Canvas, Vite) pour prototyper vite et tester sur téléphone. Le moteur étant séparé du rendu, un passage ultérieur à Capacitor ou un autre moteur reste possible.
+## Limites connues
 
-## Équilibrage
+- L'équilibrage est mesuré avec des bots. Seul le jeu réel tranche.
+- Les dates et notes historiques de la campagne (`src/campaign/france.ts`) n'ont pas été vérifiées. Le mode Monde ne contient aucune donnée historique.
+- Les camps se distinguent par leur couleur seulement.
 
-Les réglages de difficulté ont été calibrés avec un bot « humain moyen » (décide toutes les 3 à 6 s). C'est un proxy : à valider en jouant. Si c'est trop dur ou trop facile, ajuster `handicap` par chapitre dans `level.ts`.
+---
 
-## Critère de sortie de la phase 1
+# Conquête (English)
 
-Une partie de 2 à 4 min est amusante sans rien d'autre. À valider en jouant, puis ajuster les constantes de `sim.ts` (vitesse, production, rayon d'interception) et les personnalités de `ai.ts`.
+A real-time conquest game for finger or mouse, in pixel art, in French and English. Drag from one territory to another to send half its troops; the bigger number wins. No ads, no purchases, no account, no network calls.
+
+**Easiest way to play: open `Conquete.html`** with a double-click. The whole game is in that one file. The language follows your browser and can be changed in the settings.
+
+- **Drag** from your territory to a target. **Sweep** across several of your territories first to send them all together.
+- **Play**: an endless ladder of levels with three stars each, a stronghold every five levels, and a daily challenge that is the same for everyone.
+- **Campaign**: turn-based history of France on 26 provinces. Enemy attacks are announced a turn ahead.
+- **World**: Western Europe from 3000 BC. Choose how many troops to send, then play the battle or resolve it at the odds shown.
+- **Army**: permanent upgrades for the ladder, and the units your campaign unlocks.
+
+To develop: `npm install`, `npm run dev`, `npm test`, `npm run build`, `npm run build:single`. The rest of the documentation is in French.

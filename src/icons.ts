@@ -1,5 +1,5 @@
-import { type Sprite, banner, minion } from "./sprites";
-import { INK, OWNER } from "./theme";
+import type { Sprite } from "./sprites";
+import { INK } from "./theme";
 
 /** Icônes et personnages de l'interface, dans le même pixel art que la carte, servis en images nettes. */
 
@@ -88,10 +88,6 @@ const HERO_LOSE = [
   "..bbbbbbbbBBB.....krrrrr..", "..KKKKKKKKKKK.....k..rr...", "..bbbbbbbbBBB.....k.......", "..kkkk..kkkkk.....k.......", "..KKKKK.KKKKKK....k.......",
 ];
 export const hero = (won: boolean): HTMLImageElement => imageOf(draw(won ? HERO_WIN : HERO_LOSE), 6, `hero-${won}`);
-
-/** Troupe en marche : une petite animation pour l'accueil et les fiches. */
-export const troopFrames = (owner: number): Sprite[] => [0, 1, 2, 3].map((f) => minion(OWNER[owner], f));
-export const bannerOf = (owner: number): Sprite => banner(OWNER[owner], 0);
 
 const CONFETTI = ["#ff7a66", "#ffc857", "#5aa2ff", "#c48cf2", "#58b85c", "#ffffff"];
 export function launchConfetti(host: HTMLElement): void {

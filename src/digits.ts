@@ -56,7 +56,6 @@ function render(text: string, color: string, edge: string | null): HTMLCanvasEle
 }
 
 export const digitsWidth = (text: string, px = PX): number => ([...text].reduce((n, ch) => n + (GLYPHS[ch]?.[0].length ?? 3) + 1, -1)) * px;
-export const digitsHeight = (px = PX): number => ROWS * px;
 
 /** Écrit un nombre centré sur (x, y). Avec `edge`, il est cerné et se lit sur n'importe quel fond. */
 export function drawDigits(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color = "#fff", px = PX, edge: string | null = null): void {

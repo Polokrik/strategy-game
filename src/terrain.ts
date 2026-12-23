@@ -27,12 +27,40 @@ export interface TerrainOptions {
   keepClear?: readonly { x: number; y: number; w: number; h: number }[];
 }
 
+/** Largeur (en pixels) d'un interstice entre deux parcelles voisines : les polygones simplifiés ne se touchent pas toujours. */
+const SEAM = 3;
+
+/** Referme les interstices : un pixel de mer pris entre deux terres toutes proches appartient à la plus proche. */
+export function sew(label: Int16Array, W: number, H: number): void {
+  const from = label.slice();
+  const land = (x: number, y: number, dx: number, dy: number): { id: number; d: number } | null => {
+    for (let d = 1; d <= SEAM; d++) {
+      const [nx, ny] = [x + dx * d, y + dy * d];
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) return null;
+      if (from[ny * W + nx] !== NONE) return { id: from[ny * W + nx], d };
+    }
+    return null;
+  };
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (from[y * W + x] !== NONE) continue;
+      for (const [dx, dy] of [[1, 0], [0, 1]]) {
+        const [a, b] = [land(x, y, dx, dy), land(x, y, -dx, -dy)];
+        if (!a || !b || a.d + b.d > SEAM + 1) continue;
+        label[y * W + x] = a.d < b.d ? a.id : b.id;
+        break;
+      }
+    }
+}
+
 interface DecorItem {
   kind: DecorKind;
   /** position en pixels d'art (bas du sprite, centré) */
   x: number;
   y: number;
   plot: number;
+  /** rang dans la liste des décors voulus pour la parcelle */
+  slot: number;
 }
 
 /** Une parcelle qui vient de changer de main : l'ancien sol, effacé par une vague partie de (x, y). */
@@ -146,6 +174,7 @@ export class Terrain {
         }
       }
     });
+    sew(flat, W, H);
     if (warp === 0) return flat;
     const out = new Int16Array(W * H).fill(NONE);
     const amp = warp * res;
@@ -264,12 +293,18 @@ export class Terrain {
       const b = this.boxes[plot];
       if (b.x1 <= b.x0) return;
       const want = opts.decor?.(plot) ?? { kinds: ["pine", "pine", "pine", "oak", "oak", "oak", "bush", "hill", "rock"] as const, count: 7 };
-      let placed = 0;
-      for (let tries = 0; tries < 160 && placed < want.count; tries++) {
+      // les plus grands d'abord : placés au hasard après les buissons, les sommets ne trouvaient plus jamais leur place
+      const wish = Array.from({ length: want.count }, (_, i) => want.kinds[Math.floor(hash2(i, plot * 13 + 5, this.seed + 733) * want.kinds.length)]).sort(
+        (a, b) => DECOR[b].w * DECOR[b].h - DECOR[a].w * DECOR[a].h,
+      );
+      for (let tries = 0; tries < 90 * wish.length; tries++) {
+        const slot = Math.floor(tries / 90);
+        if (out.length > 0 && out[out.length - 1].plot === plot && out[out.length - 1].slot === slot) continue;
         const rnd = (k: number) => hash2(tries * 7 + k, plot * 13 + 5, this.seed + 401);
         const x = Math.round(b.x0 + rnd(0) * (b.x1 - b.x0));
         const y = Math.round(b.y0 + rnd(1) * (b.y1 - b.y0));
-        const kind = want.kinds[Math.floor(rnd(2) * want.kinds.length)];
+        // au bout de la moitié des essais, un sommet se contente d'un piton
+        const kind = wish[slot] === "peak" && tries % 90 >= 45 ? "crag" : wish[slot];
         const { w, h } = DECOR[kind];
         const inside = [[0, 1], [-w / 2 - 1, 0], [w / 2 + 1, 0], [0, -h], [-w / 2, -h * 0.6], [w / 2, -h * 0.6]].every(
           ([dx, dy]) => this.at(Math.round(x + dx), Math.round(y + dy)) === plot,
@@ -277,8 +312,7 @@ export class Terrain {
         if (!inside) continue;
         if (clear.some((k) => Math.abs(k.x - x) < k.w + w / 2 && Math.abs(k.y - (y - h / 2)) < k.h + h / 2)) continue;
         if (out.some((d) => d.plot === plot && Math.abs(d.x - x) < w * 0.75 && Math.abs(d.y - y) < 5)) continue;
-        out.push({ kind, x, y, plot });
-        placed++;
+        out.push({ kind, x, y, plot, slot });
       }
     });
     return out.sort((a, b) => a.y - b.y);

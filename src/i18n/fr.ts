@@ -27,7 +27,7 @@ export const FR = {
   "set.off": "Non",
   "set.journal": "Copier mon journal de jeu",
   "set.journalDone": "Journal copié ✓",
-  "set.journalPrompt": "Copie ce journal de jeu :",
+  "set.journalPrompt": "Copie ce texte :",
   "set.install": "Installer le jeu",
   "set.installIos": "Sur iPhone et iPad : bouton Partager, puis « Sur l'écran d'accueil ».",
 

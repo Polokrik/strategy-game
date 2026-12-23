@@ -255,7 +255,7 @@ function frame(ms: number): void {
   else if (mode === "world" || (mode === "menu" && tab === "world")) world.draw(ctx, view, now, mode === "menu");
   else if (mode === "campaign" || mode === "pick" || mode === "chronicle") campaign.draw(ctx, view, now, mode);
   else if (mode === "menu" && tab === "campaign") campaign.draw(ctx, view, now, "menu");
-  else if (mode === "menu") drawBattle(ctx, view, arcade.preview(), noFx, now, []);
+  else if (mode === "menu" && (tab === "play" || isWide())) drawBattle(ctx, view, arcade.preview(), noFx, now, []);
   else drawBackdrop(ctx, view, now);
   requestAnimationFrame(frame);
 }
