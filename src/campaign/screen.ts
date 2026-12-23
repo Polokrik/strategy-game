@@ -11,6 +11,7 @@ import {
   type CampaignState,
   type Estimate,
   INCOME,
+  MERC_TROOPS,
   type Mission,
   type Stake,
   type Threat,
@@ -20,6 +21,7 @@ import {
   autoSlotCost,
   battleLevel,
   buyAutoSlot,
+  canHire,
   canAttack,
   canBuyAutoSlot,
   canFortify,
@@ -33,6 +35,9 @@ import {
   fortOf,
   fortify,
   goalOf,
+  hire,
+  mercCost,
+  mercTroops,
   missionText,
   newCampaign,
   passTurn,
@@ -222,6 +227,11 @@ export function createCampaignScreen(host: CampaignHost) {
     auto.hidden = selected !== null;
     auto.disabled = !canBuyAutoSlot(c);
     label(auto, t("camp.autoSlot"), slot === null ? t("common.max") : t("camp.cost", { n: slot }));
+    const mercs = btn("cp-merc");
+    const price = mercCost(c);
+    mercs.hidden = true;
+    mercs.disabled = !canHire(c);
+    label(mercs, t("camp.mercs", { n: MERC_TROOPS }), price === null ? t("common.max") : t("camp.cost", { n: price }));
     const id = selected;
     if (!id) {
       face(CROWN, `${factionText(CROWN).name} · ${t(eraOf(c).name)}`, t("camp.pick"));
@@ -259,21 +269,23 @@ export function createCampaignScreen(host: CampaignHost) {
         alone.textContent = t("camp.oddsAuto", { n: Math.round(p * 100) });
       });
       main.hidden = false;
+      mercs.hidden = false;
       main.disabled = c.status !== "playing";
       main.textContent = t("camp.defend");
-      $("cp-note").textContent = t("camp.defendNote", { def: defenseOf(c, id), atk: attackerTroops(c, threat.attacker) });
+      $("cp-note").textContent = t("camp.defendNote", { def: defenseOf(c, id) + mercTroops(c), atk: attackerTroops(c, threat.attacker) });
       return;
     }
 
     if (canAttack(c, id)) {
       const danger = chip(t("camp.oddsWait"), "wait");
-      chips().append(danger, chip(t("camp.army", { n: attackerTroops(c, CROWN) })), chip(defense));
+      chips().append(danger, chip(t("camp.army", { n: attackerTroops(c, CROWN) + mercTroops(c) }), c.mercs ? "good" : ""), chip(defense));
       forecast(c, id, "attack", (p) => {
         const d = dangerOf(p);
         danger.className = `chip danger-${d}`;
         danger.textContent = `${dots(d)} ${t(`camp.danger.${d}`)}`;
       });
       main.hidden = false;
+      mercs.hidden = false;
       main.textContent = t("camp.attack");
     } else chips().append(chip(defense), chip(t("camp.far")));
     if (threat) chips().append(chip(t("camp.targeted", { faction: factionText(threat.attacker).mid }), "alert"));
@@ -286,6 +298,7 @@ export function createCampaignScreen(host: CampaignHost) {
     jobs = [];
     $("cp-fort").hidden = true;
     $("cp-auto").hidden = true;
+    $("cp-merc").hidden = true;
     $("cp-pass").hidden = true;
     main.hidden = false;
     main.textContent = t("camp.startHere");
@@ -548,6 +561,12 @@ export function createCampaignScreen(host: CampaignHost) {
   $("cp-fort").addEventListener("click", () => {
     if (!camp || !selected || !fortify(camp, selected)) return;
     sfx("build");
+    save();
+    render();
+  });
+  $("cp-merc").addEventListener("click", () => {
+    if (!camp || !hire(camp)) return;
+    sfx("coin");
     save();
     render();
   });

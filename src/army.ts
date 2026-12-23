@@ -1,7 +1,7 @@
 import { type Arcade, UP_ICONS } from "./arcade/screen";
 import { sfx } from "./audio";
 import { ARTILLERY_ATTACK, CAVALRY_SPEED, CROSSBOW_DEFENSE, ERAS } from "./campaign/state";
-import { type Key, decimal, t } from "./i18n";
+import { type Key, decimal, percent, t } from "./i18n";
 import { icon, imageOf } from "./icons";
 import { type Sprite, cannon, minion, rider, shield } from "./sprites";
 import { OWNER } from "./theme";
@@ -40,7 +40,7 @@ export function renderArmy(arcade: Arcade, campaign: { name: string; reach: numb
         sfx("build");
         refresh();
       });
-      const total = u.id === "garrison" ? `+${u.step * u.level}` : `+${Math.round(u.step * u.level * 100)} %`;
+      const total = u.id === "garrison" ? `+${u.step * u.level}` : `+${percent(Math.round(u.step * u.level * 100))}`;
       return el("li", "", icon(UP_ICONS[u.id], 3), el("div", "mtext", t(`up.${u.id}`), el("small", "", `${total} ${t(`up.${u.id}.desc`)}`), pips(u.level, u.max)), b);
     }),
   );

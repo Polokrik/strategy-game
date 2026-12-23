@@ -1,4 +1,4 @@
-import { type Both, type Lang, lang, pick } from "../i18n";
+import { type Both, type Lang, lang, tight } from "../i18n";
 import { type FactionId, PROVINCES, type ProvinceId } from "./france";
 
 /** Noms et textes de la campagne de France dans les deux langues. Les noms français viennent de la carte (france.json). */
@@ -95,11 +95,10 @@ const HISTORY_EN: Record<ProvinceId, string> = {
   corse: "Ceded by Genoa (Treaty of Versailles).",
   savoie: "Treaty of Turin.",
 };
-export const historyNote = (id: ProvinceId, french: string): string => (lang() === "en" ? (HISTORY_EN[id] ?? french) : french);
+export const historyNote = (id: ProvinceId, french: string): string => (lang() === "en" ? (HISTORY_EN[id] ?? french) : tight(french));
 
 export const STYLE_NAMES: Record<"aggressive" | "defensive" | "opportunist", Both> = {
   aggressive: { fr: "agressifs", en: "aggressive" },
   defensive: { fr: "défensifs", en: "defensive" },
   opportunist: { fr: "opportunistes", en: "opportunist" },
 };
-export { pick };

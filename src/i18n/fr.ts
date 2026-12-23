@@ -197,6 +197,7 @@ export const FR = {
   "camp.defend": "Défendre",
   "camp.fort": "Forteresse",
   "camp.autoSlot": "Case auto +1",
+  "camp.mercs": "Mercenaires +{n}",
   "camp.cost": "{n} or",
   "camp.pass": "Passer",
   "camp.danger.1": "Facile",

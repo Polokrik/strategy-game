@@ -2,7 +2,7 @@ import { type Base, type GameState, NEUTRAL, PLAYER, type Point, type Squad } fr
 import { digitsWidth, drawDigits } from "./digits";
 import type { Fx } from "./fx";
 import { drawGulls, drawSea } from "./sea";
-import { PX, banner, blit, building, cannon, minion, rider, shield } from "./sprites";
+import { PX, banner, blit, building, cannon, hand, minion, rider, shield } from "./sprites";
 import { Terrain } from "./terrain";
 import { GOLD, INK, OWNER, type Tone } from "./theme";
 
@@ -52,7 +52,7 @@ function terrainOf(s: GameState): Terrain {
         res: 1 / PX,
         warp: 3.4,
         seed: s.bases.reduce((n, b) => n + Math.round(b.capacity * 7 + b.id), 3),
-        keepClear: s.bases.map((b) => ({ x: b.x, y: b.y + 0.5, r: 8 })),
+        keepClear: s.bases.map((b) => ({ x: b.x, y: b.y, w: 8.5, h: 12.5 })),
       },
     );
     t = { wide, terrain };
@@ -365,6 +365,15 @@ export function drawBattle(ctx: CanvasRenderingContext2D, view: View, s: GameSta
   for (const p of previews) drawForecast(ctx, s, p);
   ctx.restore();
   drawGulls(ctx, view, px, time);
+}
+
+/** La main du tutoriel, le doigt en (x, y) du monde ; dessinée par-dessus la bataille. */
+export function drawHand(ctx: CanvasRenderingContext2D, view: View, x: number, y: number, pressed: boolean): void {
+  ctx.save();
+  ctx.translate(view.offX, view.offY);
+  ctx.scale(view.scale, view.scale);
+  blit(ctx, hand(), x + 3, y + 13.5 + (pressed ? 0 : 1.5), 1);
+  ctx.restore();
 }
 
 /** Parts de territoires par camp, pour la barre du haut (neutre inclus). */

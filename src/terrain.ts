@@ -23,8 +23,8 @@ export interface TerrainOptions {
   seed?: number;
   /** décor voulu par parcelle ; à défaut, un mélange de forêt et de collines */
   decor?: (plot: number) => { kinds: readonly DecorKind[]; count: number };
-  /** points à laisser dégagés (bâtiments, étiquettes), avec leur rayon */
-  keepClear?: readonly { x: number; y: number; r: number }[];
+  /** rectangles à laisser dégagés (bâtiments, étiquettes) : centre et demi-dimensions */
+  keepClear?: readonly { x: number; y: number; w: number; h: number }[];
 }
 
 interface DecorItem {
@@ -259,7 +259,7 @@ export class Terrain {
   /** Décor par parcelle : loin des bords, des bâtiments, et espacé. Placé une fois pour toutes. */
   private scatter(opts: TerrainOptions): DecorItem[] {
     const out: DecorItem[] = [];
-    const clear = (opts.keepClear ?? []).map((k) => ({ x: (k.x + this.pad) * this.res, y: (k.y + this.pad) * this.res, r: k.r * this.res }));
+    const clear = (opts.keepClear ?? []).map((k) => ({ x: (k.x + this.pad) * this.res, y: (k.y + this.pad) * this.res, w: k.w * this.res, h: k.h * this.res }));
     this.plots.forEach((_, plot) => {
       const b = this.boxes[plot];
       if (b.x1 <= b.x0) return;
@@ -275,7 +275,7 @@ export class Terrain {
           ([dx, dy]) => this.at(Math.round(x + dx), Math.round(y + dy)) === plot,
         );
         if (!inside) continue;
-        if (clear.some((k) => Math.hypot(k.x - x, k.y - (y - h / 2)) < k.r + w / 2)) continue;
+        if (clear.some((k) => Math.abs(k.x - x) < k.w + w / 2 && Math.abs(k.y - (y - h / 2)) < k.h + h / 2)) continue;
         if (out.some((d) => d.plot === plot && Math.abs(d.x - x) < w * 0.75 && Math.abs(d.y - y) < 5)) continue;
         out.push({ kind, x, y, plot });
         placed++;

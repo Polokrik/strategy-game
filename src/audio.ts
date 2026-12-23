@@ -9,8 +9,8 @@ let sfxBus: GainNode;
 let musicBus: GainNode;
 let noise: AudioBuffer;
 
-const SFX_VOLUME = 0.5;
-const MUSIC_VOLUME = 0.17;
+const SFX_VOLUME = 1.5;
+const MUSIC_VOLUME = 0.1;
 
 export function unlockAudio(): void {
   if (!ctx) {

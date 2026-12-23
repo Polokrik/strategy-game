@@ -46,7 +46,7 @@ const terrain = (): Terrain =>
       pad: 7,
       warp: 1.3, // les limites de régions sont une abstraction : on les adoucit
       seed: 8,
-      keepClear: THEATRE.regions.map((r) => ({ x: r.x, y: r.y - 0.5, r: 4.8 })),
+      keepClear: THEATRE.regions.map((r) => ({ x: r.x, y: r.y - 0.4, w: 3, h: 5 })),
       decor: (i) => ({ kinds: RELIEF[THEATRE.regions[i].id] ?? ["oak", "oak", "pine", "bush"], count: 2 + Math.round(THEATRE.regions[i].area / 55) }),
     },
   ));

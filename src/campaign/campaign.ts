@@ -27,11 +27,13 @@ import {
   FORT_PRODUCTION,
   FORT_TROOPS,
   LOOT,
+  MERC_TROOPS,
   START_GOLD,
   type Threat,
   type TurnReport,
   autoSlotCost,
   canBuyAutoSlot,
+  canHire,
   ARTILLERY_ATTACK,
   CAVALRY_SPEED,
   CROSSBOW_DEFENSE,
@@ -43,6 +45,7 @@ import {
   fortOf,
   goalReached,
   incomeOf,
+  mercCost,
   provincesOf,
 } from "./state";
 
@@ -82,6 +85,7 @@ export function newCampaign(
     reach: 0,
     reach0: 0,
     gold: START_GOLD,
+    mercs: 0,
     missions: [],
     nextMissionId: 1,
   };
@@ -110,11 +114,23 @@ const TIER_MAP: Record<Tier, Omit<MapSpec, "seed" | "starts">> = {
 export const pressure = (c: CampaignState): number =>
   (c.difficulty ?? 1) * Math.min(1.25, 1 + 0.015 * Math.max(0, provincesOf(c, CROWN).length - 3));
 
-/** Troupes de départ d'un camp qui attaque : la population (provinces tenues) gonfle son armée. */
-export const attackerTroops = (c: CampaignState, f: FactionId): number => 20 + Math.min(20, 2 * provincesOf(c, f).length);
+/** Troupes de départ d'un camp qui attaque : la population (provinces tenues) gonfle son armée, de moins en moins vite. */
+export const attackerTroops = (c: CampaignState, f: FactionId): number => {
+  const n = provincesOf(c, f).length;
+  return 20 + Math.min(20, 2 * n) + Math.max(0, n - 10);
+};
+
+/** Un camp réduit à une ou deux provinces est aux abois : ses troupes se lèvent mal. La fin d'une guerre ne s'éternise pas. */
+export const resolve = (c: CampaignState, f: FactionId): number => {
+  const n = provincesOf(c, f).length;
+  return f === NEUTRAL_FACTION || c.reach < 12 ? 1 : n <= 1 ? 0.7 : n === 2 ? 0.85 : 1;
+};
 /** Troupes de départ du défenseur : la taille de la province et ses forteresses. */
 export const defenseOf = (c: CampaignState, target: ProvinceId): number =>
   20 + 4 * (tierOf(target) - 1) + FORT_TROOPS * fortOf(c, target);
+
+/** Renfort des mercenaires, pour la seule bataille que le joueur livre lui-même. */
+export const mercTroops = (c: CampaignState): number => MERC_TROOPS * c.mercs;
 
 /** Multiplicateur de production du défenseur d'une province, selon ses forteresses. */
 export const fortMul = (c: CampaignState, target: ProvinceId): number => 1 + FORT_PRODUCTION * fortOf(c, target);
@@ -157,10 +173,10 @@ export function battleLevel(c: CampaignState, target: ProvinceId): LevelDef {
   return {
     title: tr("camp.battle", { name }),
     notion: tr("camp.battleIntro", { faction: who.name, pl: who.pl, name }),
-    ais: [{ owner: FOE.owner, personality: foe.personality, handicap: foe.handicap * pressure(c) * fortMul(c, target) }],
+    ais: [{ owner: FOE.owner, personality: foe.personality, handicap: foe.handicap * pressure(c) * resolve(c, foe.id) * fortMul(c, target) }],
     auto: true,
     autoBonus: c.autoSlots,
-    build: () => withEras(c, battleState(tierOf(target), attackerTroops(c, CROWN), defenseOf(c, target), seed), START.owner, FOE.owner),
+    build: () => withEras(c, battleState(tierOf(target), attackerTroops(c, CROWN) + mercTroops(c), defenseOf(c, target), seed), START.owner, FOE.owner),
   };
 }
 
@@ -173,11 +189,11 @@ export function defenseLevel(c: CampaignState, t: Threat): LevelDef {
   return {
     title: tr("camp.defenseOf", { name }),
     notion: tr("camp.defenseIntro", { faction: who.name, pl: who.pl, name, from: provinceName(t.from) }),
-    ais: [{ owner: FOE.owner, personality: atk.personality, handicap: atk.handicap * pressure(c) }],
+    ais: [{ owner: FOE.owner, personality: atk.personality, handicap: atk.handicap * pressure(c) * resolve(c, atk.id) }],
     auto: true,
     autoBonus: c.autoSlots,
     build: () => {
-      const s = battleState(tierOf(t.target), defenseOf(c, t.target), attackerTroops(c, t.attacker), seed);
+      const s = battleState(tierOf(t.target), defenseOf(c, t.target) + mercTroops(c), attackerTroops(c, t.attacker), seed);
       s.productionMul[START.owner] = fortMul(c, t.target); // le joueur défend derrière ses murs
       return withEras(c, s, START.owner, FOE.owner);
     },
@@ -209,6 +225,10 @@ export function setPace(seconds: number): void {
  * grande, attaquée par un camp agressif, tombe.
  */
 export const AUTO_DEFENSE: Personality = { ...PLAYER_PROXY, interval: 8 };
+/** Un grand royaume a des garnisons aguerries : à chaque époque, la défense sans le joueur décide une seconde plus vite. */
+const garrison = (c: CampaignState): Personality => ({ ...AUTO_DEFENSE, interval: AUTO_DEFENSE.interval - eraIndex(c.reach) });
+/** Attaques annoncées contre la Couronne au même tour : au-delà, le joueur n'aurait plus aucune prise sur ce qu'il perd. */
+export const MAX_THREATS = 2;
 
 const personalityOf = (f: FactionId, scale: number, proxy: Personality): Personality => {
   if (f === CROWN) return { ...proxy, productionMul: proxy.productionMul * scale };
@@ -216,30 +236,54 @@ const personalityOf = (f: FactionId, scale: number, proxy: Personality): Persona
   return { ...fac.personality, productionMul: fac.personality.productionMul * fac.handicap * scale };
 };
 
-/** Résout une bataille en accéléré, les deux camps étant joués par l'IA. L'attaquant doit gagner avant la fin du temps. */
-export function resolveBattle(
+/** Une bataille entre deux IA, qu'on fait avancer par tranches. */
+interface Duel {
+  /** simule au plus `ticks` pas de 0,1 s ; rend le vainqueur dès qu'il est connu */
+  run(ticks: number): "attacker" | "defender" | null;
+}
+
+/** Prépare une bataille jouée par l'IA des deux côtés. L'attaquant doit gagner avant la fin du temps. */
+function duel(
+  c: CampaignState,
+  attacker: FactionId,
+  defender: FactionId,
+  target: ProvinceId,
+  seed: number,
+  proxy: Personality,
+  /** troupes en plus pour la Couronne, quand le joueur se bat lui-même */
+  extra = 0,
+): Duel {
+  const s = battleState(tierOf(target), attackerTroops(c, attacker) + (attacker === CROWN ? extra : 0), defenseOf(c, target) + (defender === CROWN ? extra : 0), seed);
+  if (attacker === CROWN) withEras(c, s, START.owner, FOE.owner);
+  else if (defender === CROWN) withEras(c, s, FOE.owner, START.owner);
+  // la résistance qui monte avec l'empire s'applique à l'IA dès qu'elle affronte la Couronne, dans les deux sens ;
+  // les forteresses accélèrent la production du défenseur
+  const sides = [
+    makeAi({ owner: START.owner, ...personalityOf(attacker, defender === CROWN ? pressure(c) * resolve(c, attacker) : 1, proxy) }),
+    makeAi({ owner: FOE.owner, ...personalityOf(defender, (attacker === CROWN ? pressure(c) * resolve(c, defender) : 1) * fortMul(c, target), proxy) }),
+  ];
+  return {
+    run(ticks) {
+      for (let i = 0; i < ticks && s.winner === null && s.time < BATTLE_MAX_TIME; i++) {
+        for (const ai of sides) ai(s, 0.1);
+        step(s, 0.1);
+      }
+      if (s.winner === null && s.time < BATTLE_MAX_TIME) return null;
+      return s.winner === START.owner ? "attacker" : "defender";
+    },
+  };
+}
+
+/** Résout une bataille d'un bloc, en accéléré. */
+export const resolveBattle = (
   c: CampaignState,
   attacker: FactionId,
   defender: FactionId,
   target: ProvinceId,
   seed: number,
   proxy: Personality = PLAYER_PROXY,
-): "attacker" | "defender" {
-  const s = battleState(tierOf(target), attackerTroops(c, attacker), defenseOf(c, target), seed);
-  if (attacker === CROWN) withEras(c, s, START.owner, FOE.owner);
-  else if (defender === CROWN) withEras(c, s, FOE.owner, START.owner);
-  // la résistance qui monte avec l'empire s'applique à l'IA dès qu'elle affronte la Couronne, dans les deux sens ;
-  // les forteresses accélèrent la production du défenseur
-  const sides = [
-    makeAi({ owner: START.owner, ...personalityOf(attacker, defender === CROWN ? pressure(c) : 1, proxy) }),
-    makeAi({ owner: FOE.owner, ...personalityOf(defender, (attacker === CROWN ? pressure(c) : 1) * fortMul(c, target), proxy) }),
-  ];
-  while (s.winner === null && s.time < BATTLE_MAX_TIME) {
-    for (const ai of sides) ai(s, 0.1);
-    step(s, 0.1);
-  }
-  return s.winner === START.owner ? "attacker" : "defender";
-}
+  extra = 0,
+): "attacker" | "defender" => duel(c, attacker, defender, target, seed, proxy, extra).run(Infinity)!;
 
 /* ---------- lisibilité : à quel point c'est dur ---------- */
 
@@ -249,11 +293,11 @@ export const dangerOf = (winRate: number): Danger => (winRate >= 0.85 ? 1 : winR
 const chances = new Map<string, number>();
 export type Stake = "attack" | "defend" | "auto";
 
-/** Estimation en cours : elle avance bataille par bataille, pour ne jamais figer l'écran d'un téléphone. */
+/** Estimation en cours : elle avance par petites tranches, pour ne jamais figer l'écran d'un téléphone. */
 export interface Estimate {
   /** résultat, une fois toutes les batailles simulées */
   value: number | null;
-  /** simule une bataille de plus ; vrai quand c'est fini */
+  /** simule une tranche de plus ; vrai quand c'est fini */
   step(): boolean;
 }
 
@@ -268,17 +312,21 @@ export function estimate(c: CampaignState, target: ProvinceId, kind: Stake, n = 
   const attacker = kind === "attack" ? CROWN : threat!.attacker;
   const key = [
     c.turn, target, kind, c.owner[target], fortOf(c, target), provincesOf(c, CROWN).length, provincesOf(c, attacker).length,
-    c.reach, c.difficulty ?? 1, attacker, pace,
+    c.reach, c.difficulty ?? 1, attacker, pace, c.mercs,
   ].join("|");
-  const proxy = kind === "auto" ? AUTO_DEFENSE : { ...PLAYER_PROXY, interval: pace };
+  const proxy = kind === "auto" ? garrison(c) : { ...PLAYER_PROXY, interval: pace };
   let runs = 0;
   let wins = 0;
+  let current: Duel | null = null;
   const e: Estimate = {
     value: chances.get(key) ?? null,
     step() {
       if (e.value !== null) return true;
       const seed = (hashOf(target) + 7919 * runs) % 100000;
-      const winner = resolveBattle(c, attacker, kind === "attack" ? c.owner[target] : CROWN, target, seed, proxy);
+      current ??= duel(c, attacker, kind === "attack" ? c.owner[target] : CROWN, target, seed, proxy, kind === "auto" ? 0 : mercTroops(c));
+      const winner = current.run(120);
+      if (!winner) return false;
+      current = null;
       if (winner === (kind === "attack" ? "attacker" : "defender")) wins++;
       if (++runs < n) return false;
       e.value = wins / n;
@@ -349,7 +397,9 @@ function planThreats(c: CampaignState): Threat[] {
     if (provincesOf(c, f).length === 0 || draw(c) > FACTIONS[f].aggression) continue;
     const target = pickTarget(c, f);
     const from = target ? bestFrom(c, f, target) : null;
-    if (target && from) out.push({ attacker: f, from, target });
+    if (!target || !from) continue;
+    if (c.owner[target] === CROWN && out.filter((x) => c.owner[x.target] === CROWN).length >= MAX_THREATS) continue;
+    out.push({ attacker: f, from, target });
   }
   return out;
 }
@@ -382,6 +432,15 @@ export function buyAutoSlot(c: CampaignState): string | null {
   c.gold -= cost;
   c.autoSlots++;
   return say(c, tr("log.slot", { n: c.autoSlots }));
+}
+
+/** Engage une compagnie de mercenaires pour la prochaine bataille jouée. */
+export function hire(c: CampaignState): boolean {
+  const cost = mercCost(c);
+  if (cost === null || !canHire(c)) return false;
+  c.gold -= cost;
+  c.mercs++;
+  return true;
 }
 
 interface Play {
@@ -431,7 +490,7 @@ function resolveThreat(c: CampaignState, t: Threat, r: TurnReport): void {
   if (defender === attacker) return; // déjà à lui
   const from = c.owner[t.from] === attacker ? t.from : bestFrom(c, attacker, target);
   if (!from) return; // il n'a plus de province au contact : l'attaque tombe à l'eau
-  const won = resolveBattle(c, attacker, defender, target, Math.floor(draw(c) * 100000), AUTO_DEFENSE) === "attacker";
+  const won = resolveBattle(c, attacker, defender, target, Math.floor(draw(c) * 100000), garrison(c)) === "attacker";
   r.events.push({ attacker, from, target, defender, won, played: false });
   const name = provinceName(target);
   const [winner, loser] = won ? [factionText(attacker), factionText(defender)] : [factionText(defender), factionText(attacker)];
@@ -445,7 +504,10 @@ function resolveThreat(c: CampaignState, t: Threat, r: TurnReport): void {
  */
 function advance(c: CampaignState, play?: Play): TurnReport {
   const r: TurnReport = { lines: [], events: [], income: 0, reward: 0, completed: [] };
-  if (play) applyPlay(c, play, r);
+  if (play) {
+    applyPlay(c, play, r);
+    c.mercs = 0; // soldés, ils s'en vont ; un tour passé sans se battre les garde au camp
+  }
   if (c.status === "won") return r;
 
   for (const t of c.threats) if (t !== play?.threat) resolveThreat(c, t, r);
@@ -511,6 +573,7 @@ export function deserialize(raw: string | null): CampaignState | null {
     c.fort ??= {};
     c.gold ??= 0;
     c.autoSlots ??= 0;
+    c.mercs ??= 0;
     c.reach ??= provincesOf(c, CROWN).length;
     c.reach0 ??= Math.min(c.reach, 3);
     c.missions ??= [];

@@ -1299,8 +1299,13 @@ li:has(.locked) .mini {
   #tabs button {
     flex-direction: row;
     justify-content: center;
-    padding: 5px 1px;
-    font-size: 0.68rem;
+    gap: 3px;
+    padding: 5px 0;
+    font-size: 0.66rem;
+  }
+  #tabs button .px {
+    width: 18px;
+    height: auto;
   }
   #hero {
     display: none;

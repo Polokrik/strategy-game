@@ -191,6 +191,7 @@ export const EN: Record<Key, string> = {
   "camp.defend": "Defend",
   "camp.fort": "Fortress",
   "camp.autoSlot": "Auto slot +1",
+  "camp.mercs": "Mercenaries +{n}",
   "camp.cost": "{n} gold",
   "camp.pass": "Pass",
   "camp.danger.1": "Easy",

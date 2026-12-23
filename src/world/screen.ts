@@ -1,6 +1,6 @@
 import { sfx } from "../audio";
 import type { BattleRequest, BattleResult } from "../battle";
-import { t } from "../i18n";
+import { percent, t } from "../i18n";
 import { type IconName, icon } from "../icons";
 import { type View, pixelRatio } from "../render";
 import { buzz } from "../settings";
@@ -134,7 +134,7 @@ export function createWorldScreen(host: WorldHost) {
       main.hidden = false;
       main.textContent = t("world.defend");
       auto.hidden = false;
-      label(auto, t("world.resolve"), `${p} %`);
+      label(auto, t("world.resolve"), percent(p));
       return;
     }
 
@@ -169,7 +169,7 @@ export function createWorldScreen(host: WorldHost) {
     main.hidden = false;
     main.textContent = t("world.play");
     auto.hidden = false;
-    label(auto, t("world.resolve"), `${p} %`);
+    label(auto, t("world.resolve"), percent(p));
   }
 
   function refresh(): void {
@@ -298,7 +298,8 @@ export function createWorldScreen(host: WorldHost) {
       ...LORES.map((id) => {
         const b = el("button", "btn btn-gold");
         const maxed = l[id] >= LORE_MAX;
-        b.textContent = maxed ? t("common.max") : String(loreCost(l[id]));
+        if (maxed) b.textContent = t("common.max");
+        else b.append(icon("hammer", 2), String(loreCost(l[id])));
         b.disabled = !canLearn(w, w.player, id);
         b.addEventListener("click", () => {
           if (!learn(w, w.player, id)) return;

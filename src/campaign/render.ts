@@ -5,6 +5,7 @@ import { Terrain } from "../terrain";
 import { FACTION, FONT_BODY, GOLD, INK } from "../theme";
 import type { CampaignState, Threat, TurnEvent } from "./campaign";
 import { type FactionId, MAP, PROVINCES, type ProvinceId } from "./france";
+import { provinceName } from "./names";
 
 /** Marge autour de la carte, en unités monde (la Corse touche le bord droit). */
 export const CAMPAIGN_MARGIN = 4;
@@ -40,7 +41,7 @@ const terrain = (): Terrain =>
       res: RES,
       pad: 7,
       seed: 12,
-      keepClear: MAP.provinces.map((p) => ({ x: p.x, y: p.y, r: 4.6 })),
+      keepClear: MAP.provinces.map((p) => ({ x: p.x, y: p.y, w: 5.5, h: 2.6 })),
       decor: (i) => ({ kinds: RELIEF[MAP.provinces[i].id] ?? ["oak", "oak", "pine", "bush"], count: 1 + Math.round(MAP.provinces[i].area / 70) }),
     },
   ));
@@ -258,7 +259,7 @@ export function drawCampaign(ctx: CanvasRenderingContext2D, view: View, c: Campa
   ctx.textBaseline = "middle";
   const goalSet = new Set(scene.goal);
   for (const p of MAP.provinces) {
-    const lines = labelLines(p.name);
+    const lines = labelLines(provinceName(p.id));
     ctx.font = `700 2.5px ${FONT_BODY}`;
     lines.forEach((line, i) => {
       const y = p.y + (i - (lines.length - 1) / 2) * 2.7;

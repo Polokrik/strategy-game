@@ -7,7 +7,7 @@ import { type Base, type GameState, PLAYER, type Point } from "./engine/types";
 import { Fx } from "./fx";
 import { t } from "./i18n";
 import { icon } from "./icons";
-import { type AutoMark, type Preview, type View, drawBattle, frameOf, shares } from "./render";
+import { type AutoMark, type Preview, type View, drawBattle, drawHand, frameOf, shares } from "./render";
 import { buzz } from "./settings";
 import { store } from "./store";
 import { GOLD, OWNER } from "./theme";
@@ -83,7 +83,7 @@ export function createBattle(host: BattleHost) {
   let acc = 0;
   const drags = new Map<number, Drag>();
   const fx = new Fx();
-  let tally = { captures: 0, lost: 0, combo: 0, comboAt: -99, orders: [] as number[], overtime: false, warned: new Set<number>() };
+  let tally = { captures: 0, lost: 0, combo: 0, comboAt: -99, orders: [] as number[], overtime: false, swept: false, warned: new Set<number>() };
   let seen = new WeakSet<object>();
   let lastSquad = 0;
 
@@ -97,7 +97,7 @@ export function createBattle(host: BattleHost) {
     drags.clear();
     fx.clear();
     fx.calm = host.reducedMotion();
-    tally = { captures: 0, lost: 0, combo: 0, comboAt: -99, orders: [], overtime: false, warned: new Set() };
+    tally = { captures: 0, lost: 0, combo: 0, comboAt: -99, orders: [], overtime: false, swept: false, warned: new Set() };
     seen = new WeakSet();
     lastSquad = 0;
     outro = null;
@@ -281,7 +281,29 @@ export function createBattle(host: BattleHost) {
       if (count.textContent !== text) count.textContent = text;
       count.classList.toggle("full", st.flagged.length >= st.cap);
     }
-    drawBattle(ctx, view, s, fx, now, paused ? [] : [...drags.values()].map((d) => previewOf(s, d)), marks);
+    const guide = guideDrag(s, now);
+    const shown = [...drags.values(), ...(guide ? [guide.drag] : [])];
+    drawBattle(ctx, view, s, fx, now, paused ? [] : shown.map((d) => previewOf(s, d)), marks);
+    if (guide && !paused) drawHand(ctx, view, guide.drag.x, guide.drag.y, guide.pressed);
+  }
+
+  /** Le geste de la leçon, rejoué en boucle par une main tant que le joueur ne l'a pas fait lui-même. */
+  function guideDrag(s: GameState, now: number): { drag: Drag; pressed: boolean } | null {
+    const kind = req?.def.guide;
+    if (!kind || intro > 0 || outro || drags.size > 0 || (kind === "drag" ? tally.orders.length > 0 : tally.swept)) return null;
+    const mine = s.bases.filter((b) => b.owner === PLAYER);
+    // le geste à plusieurs ne se montre que quand il y a plusieurs territoires à balayer
+    if (kind === "sweep" && mine.length < 2) return null;
+    const last = mine[mine.length - 1];
+    const to = last && s.links[last.id].map((id) => s.bases[id]).filter((b) => b.owner !== PLAYER).sort((a, b) => a.troops - b.troops)[0];
+    if (!to) return null;
+    const stops = [...(kind === "sweep" ? mine.slice(-3) : [last]), to];
+    const k = (now % 2.2) / 2.2;
+    const along = Math.min(1, Math.max(0, (k - 0.15) / 0.55)) * (stops.length - 1);
+    const i = Math.min(stops.length - 2, Math.floor(along));
+    const f = along - i;
+    const [a, b] = [stops[i], stops[i + 1]];
+    return { drag: { sources: stops.slice(0, i + 1).map((b) => b.id), x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }, pressed: k > 0.1 && k < 0.85 };
   }
 
   let shareKey = "";
@@ -370,6 +392,7 @@ export function createBattle(host: BattleHost) {
     for (const from of d.sources) if (from !== to.id && send(s, from, to.id, PLAYER)) sent = true;
     if (!sent) return;
     tally.orders.push(s.time);
+    if (d.sources.length > 1) tally.swept = true;
     sfx("send");
   }
   const cancel = (id: number): void => void drags.delete(id);

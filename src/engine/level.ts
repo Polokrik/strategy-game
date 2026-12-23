@@ -15,6 +15,8 @@ export interface LevelDef {
   auto?: boolean;
   /** cases d'automatisation achetées en plus du ratio (campagne) */
   autoBonus?: number;
+  /** geste montré par une main tant que le joueur n'a rien ordonné : « drag » un territoire, « sweep » plusieurs */
+  guide?: "drag" | "sweep";
   /** carte par défaut ; une autre graine donne une autre carte du même style (utile aux tests) */
   build: (seed?: number) => GameState;
 }
@@ -47,6 +49,7 @@ export const LEVELS: Lesson[] = [
       en: "Drag from one of your blue territories to a neighbour: half its troops set off. Take the villages, then the red castle.",
     },
     ais: [{ owner: 2, personality: DEFENSIVE, handicap: 0.7 }],
+    guide: "drag",
     build: (seed = 11) =>
       generateMap({
         seed,
@@ -100,6 +103,7 @@ export const LEVELS: Lesson[] = [
     },
     ais: [{ owner: 2, personality: OPPORTUNIST, handicap: 0.55 }],
     auto: true,
+    guide: "sweep",
     build: (seed = 21) =>
       generateMap({
         seed,

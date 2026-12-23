@@ -1,0 +1,27 @@
+<!doctype html>
+<body style="margin:0"><canvas id="c"></canvas>
+<script type="module">
+// Fabrique les icônes de l'application à partir des sprites du jeu : ouvrir avec ?size=512&mask=1
+import { building, minion, banner, DECOR } from "/src/sprites.ts";
+import { OWNER, SEA, INK } from "/src/theme.ts";
+import { hash2 } from "/src/noise.ts";
+const q = new URLSearchParams(location.search);
+const size = Number(q.get("size") ?? 512), mask = q.get("mask") === "1";
+const N = 48, a = document.createElement("canvas"); a.width = a.height = N;
+const g = a.getContext("2d");
+g.fillStyle = SEA.base; g.fillRect(0, 0, N, N);
+for (let i = 0; i < 16; i++) { g.fillStyle = i % 3 ? SEA.wave : SEA.crest; g.fillRect(Math.floor(hash2(i, 1, 3) * N), Math.floor(hash2(i, 2, 3) * N), 3, 1); }
+const isle = (y) => { const k = (y - 27) / 13; return Math.abs(k) > 1 ? 0 : Math.round(19 * Math.sqrt(1 - k * k)); };
+const land = (dy, dr, c) => { g.fillStyle = c; for (let y = 0; y < N; y++) { const r = isle(y - dy); if (r) g.fillRect(24 - r - dr, y, 2 * (r + dr), 1); } };
+land(6, 2, "#bff0f0"); land(5, 1, "#ffffff"); land(4, 0, "#6f4f3a"); land(2, 0, "#a07a52"); land(0, 0, INK); 
+g.fillStyle = OWNER[0].fill; for (let y = 0; y < N; y++) { const r = isle(y); if (r > 1) g.fillRect(25 - r, y, 2 * r - 2, 1); }
+g.fillStyle = "#9fbb70"; for (let i = 0; i < 26; i++) { const x = Math.floor(8 + hash2(i, 5, 9) * 32), y = Math.floor(18 + hash2(i, 6, 9) * 18); if (isle(y) > Math.abs(x - 24) + 3) g.fillRect(x, y, 2, 1); }
+const put = (s, x, y) => g.drawImage(s, Math.round(x - s.width / 2), y - s.height);
+put(DECOR.pine.img(), 9, 30); put(DECOR.oak.img(), 40, 31);
+put(building(3, OWNER[1], 0), 24, 35);
+put(minion(OWNER[1], 0), 15, 40); put(minion(OWNER[1], 2), 33, 40); put(banner(OWNER[1], 0), 40, 39);
+const c = document.getElementById("c"); c.width = c.height = size;
+const o = c.getContext("2d"); o.imageSmoothingEnabled = false;
+if (mask) { o.fillStyle = SEA.base; o.fillRect(0, 0, size, size); const m = size * 0.1; o.drawImage(a, m, m, size - 2 * m, size - 2 * m); } else o.drawImage(a, 0, 0, size, size);
+window.ready = true;
+</script></body>

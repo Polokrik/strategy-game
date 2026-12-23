@@ -17,6 +17,9 @@ export const FORT_TROOPS = 6;
 export const FORT_PRODUCTION = 0.15;
 /** Les camps adverses se fortifient d'eux-mêmes, au front contre la Couronne, jusqu'à ce niveau. */
 export const AI_MAX_FORT = 2;
+/** Mercenaires : engagés pour la prochaine bataille du joueur, ils repartent ensuite. De plus en plus chers. */
+export const MERC_COST = [20, 35, 55, 80] as const;
+export const MERC_TROOPS = 6;
 
 /* ---------- types ---------- */
 
@@ -91,6 +94,8 @@ export interface CampaignState {
   reach0: number;
   /** cases de renforts automatiques achetées (en plus du ratio de la carte) */
   autoSlots: number;
+  /** compagnies de mercenaires engagées pour la prochaine bataille */
+  mercs: number;
   missions: Mission[];
   nextMissionId: number;
 }
@@ -159,6 +164,13 @@ export const AUTO_SLOT_COST = [30, 50, 80] as const;
 export const autoSlotCost = (c: CampaignState): number | null => AUTO_SLOT_COST[c.autoSlots] ?? null;
 export const canBuyAutoSlot = (c: CampaignState): boolean => {
   const cost = autoSlotCost(c);
+  return c.status === "playing" && cost !== null && c.gold >= cost;
+};
+
+/** Prix de la prochaine compagnie de mercenaires, ou null si le camp est plein. */
+export const mercCost = (c: CampaignState): number | null => MERC_COST[c.mercs] ?? null;
+export const canHire = (c: CampaignState): boolean => {
+  const cost = mercCost(c);
   return c.status === "playing" && cost !== null && c.gold >= cost;
 };
 

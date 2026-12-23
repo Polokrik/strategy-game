@@ -31,14 +31,20 @@ const many = (n: number): boolean => (current === "fr" ? Math.abs(n) >= 2 : Math
  * pluriel selon `n` (en français 0 et 1 sont au singulier, en anglais seul 1 l'est).
  */
 export function t(key: Key, vars: Readonly<Record<string, string | number>> = {}): string {
-  return DICT[current][key]
+  const text = DICT[current][key]
     .replace(/\{(\w+):([^|{}]*)\|([^{}]*)\}/g, (_, k: string, one: string, more: string) => (many(Number(vars[k])) ? more : one))
     .replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ""));
+  return current === "fr" ? tight(text) : text;
 }
+/** En français, la ponctuation double et les guillemets ne se séparent jamais du mot qu'ils touchent. */
+export const tight = (s: string): string => s.replace(/ ([!?:;»%])/g, "\u00a0$1").replace(/« /g, "«\u00a0");
 
 /** Donnée écrite dans les deux langues, à côté de ce qu'elle décrit. */
 export type Both = Readonly<Record<Lang, string>>;
-export const pick = (b: Both): string => b[current];
+export const pick = (b: Both): string => (current === "fr" ? tight(b.fr) : b.en);
+
+/** Pourcentage : 5 % / 5%. */
+export const percent = (n: number): string => (current === "fr" ? `${n}\u00a0%` : `${n}%`);
 
 /** Nombre décimal à la française ou à l'anglaise : 1,3 / 1.3. */
 export const decimal = (n: number): string => (current === "fr" ? String(n).replace(".", ",") : String(n));

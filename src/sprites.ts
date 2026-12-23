@@ -259,8 +259,11 @@ export const banner = (tone: Tone, frame: number): Sprite => {
   });
 };
 
-/** Couronne du champion, au-dessus du plus puissant. */
-export const crown = (): Sprite => make("crown", 9, 6, (p) => p.art(["g...g...g", "gg.ggg.gg", "ggggggggg", "gYgYgYgYg", "ggggggggg", "YYYYYYYYY"], { g: "#ffd866", Y: "#f5a91a" }));
+/** La main qui montre le geste, dans les leçons. */
+export const hand = (): Sprite =>
+  make("hand", 10, 12, (p) =>
+    p.art(["..ww......", "..ww......", "..ww......", "..ww.ww...", "..wwwwwww.", "w.wwwwwwww", "wwwwwwwwww", "wwwwwwwwww", ".wwwwwwwwW", "..wwwwwwWW", "..wwwwwwW.", "...WWWWW.."], { w: "#ffffff", W: "#c9d4e6" }),
+  );
 
 /* ---------- décor ---------- */
 

@@ -174,6 +174,9 @@ canvas.addEventListener("pointercancel", (e) => {
 });
 canvas.addEventListener("wheel", (e) => mode === "world" && world.wheel(e), { passive: true });
 window.addEventListener("resize", layout);
+// un panneau change de taille (texte, police qui arrive, langue) : la carte se recadre d'elle-même
+const watcher = new ResizeObserver(layout);
+for (const id of ["hud", "dock", "camp-hud", "camp-panel", "world-hud", "world-panel", "menu-top", "menu-bottom"]) watcher.observe($(id));
 wide.addEventListener("change", () => (mode === "menu" ? refreshMenu() : layout()));
 for (const k of TABS)
   $(`tab-${k}`).addEventListener("click", () => {
@@ -252,7 +255,7 @@ function frame(ms: number): void {
   else if (mode === "world" || (mode === "menu" && tab === "world")) world.draw(ctx, view, now, mode === "menu");
   else if (mode === "campaign" || mode === "pick" || mode === "chronicle") campaign.draw(ctx, view, now, mode);
   else if (mode === "menu" && tab === "campaign") campaign.draw(ctx, view, now, "menu");
-  else if (mode === "menu" && tab === "play") drawBattle(ctx, view, arcade.preview(), noFx, now, []);
+  else if (mode === "menu") drawBattle(ctx, view, arcade.preview(), noFx, now, []);
   else drawBackdrop(ctx, view, now);
   requestAnimationFrame(frame);
 }

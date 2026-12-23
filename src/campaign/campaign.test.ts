@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { makeLevelAis } from "../engine/level";
+import { setLang, tight } from "../i18n";
 import {
   buyAutoSlot,
   ACTIVE_MISSIONS,
   AI_MAX_FORT,
+  MAX_THREATS,
+  MERC_COST,
+  MERC_TROOPS,
   RIVAL_LAG,
+  hire,
+  resolve,
   type CampaignState,
   DEFENSE_LOOT,
   FORT_COST,
@@ -621,7 +627,7 @@ describe("époques et date", () => {
     const c = quiet();
     for (const id of Object.keys(c.owner).slice(0, 6)) c.owner[id] = "crown";
     const r = passTurn(c);
-    expect(r.lines.join(" ")).toContain("Nouvelle époque : Royaume");
+    expect(r.lines.join(" ")).toContain(tight("Nouvelle époque : Royaume"));
   });
   it("les époques se cumulent : arbalétriers à 12 provinces, artillerie à 20", () => {
     const c = quiet();
@@ -644,5 +650,81 @@ describe("époques et date", () => {
     c.reach = 6 + RIVAL_LAG;
     expect(battleLevel(c, t).build().speedMul[2]).toBe(1.3);
     expect(battleLevel(c, t).build().defenseMul[2]).toBeUndefined();
+  });
+});
+
+describe("deux langues", () => {
+  it("la même partie se raconte en français et en anglais, avec les bons accords", () => {
+    const tell = () => {
+      const c = quiet();
+      return [playAttack(c, "normandie", true, 90).lines[0], battleLevel(quiet(), "champagne").notion, battleLevel(quiet(), "normandie").notion];
+    };
+    expect(tell()).toEqual([
+      tight("Normandie rejoint la Couronne (prise aux Plantagenêts, +24 or). Dans l'histoire : 1204."),
+      "Le comté de Champagne défend Champagne.",
+      "Les Plantagenêts défendent Normandie.",
+    ]);
+    setLang("en");
+    try {
+      expect(tell()).toEqual([
+        "Normandy joins the Crown (taken from the Plantagenets, +24 gold). In history: 1204.",
+        "The County of Champagne defends Champagne.",
+        "The Plantagenets defend Normandy.",
+      ]);
+    } finally {
+      setLang("fr");
+    }
+  });
+});
+
+describe("mercenaires", () => {
+  it("renforcent la prochaine bataille jouée, puis s'en vont", () => {
+    const c = quiet();
+    c.gold = 1000;
+    const troops = () => battleLevel(c, "champagne").build().bases.find((b) => b.owner === 1)!.troops;
+    const before = troops();
+    expect(hire(c)).toBe(true);
+    expect(hire(c)).toBe(true);
+    expect(c.gold).toBe(1000 - MERC_COST[0] - MERC_COST[1]);
+    expect(troops()).toBe(before + 2 * MERC_TROOPS);
+    passTurn(c);
+    expect(c.mercs).toBe(2); // un tour sans bataille ne les renvoie pas
+    playAttack(c, "champagne", false, 60);
+    expect(c.mercs).toBe(0);
+  });
+  it("ont un prix qui monte et un plafond", () => {
+    const c = quiet();
+    c.gold = MERC_COST[0] - 1;
+    expect(hire(c)).toBe(false);
+    c.gold = 10_000;
+    while (hire(c));
+    expect(c.mercs).toBe(MERC_COST.length);
+    expect([...MERC_COST].sort((a, b) => a - b)).toEqual([...MERC_COST]);
+  });
+  it("une sauvegarde d'avant les mercenaires se relit", () => {
+    const { mercs: _m, ...old } = quiet();
+    expect(deserialize(JSON.stringify(old))!.mercs).toBe(0);
+  });
+});
+
+describe("fin de partie", () => {
+  it("la Couronne n'est jamais visée par plus de deux attaques à la fois", () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const c = newCampaign("la-france-se-fait", seed);
+      for (const id of ["champagne", "bourgogne", "picardie", "normandie", "maine", "auvergne", "limousin"]) c.owner[id] = "crown";
+      for (let i = 0; i < 4 && c.status === "playing"; i++) {
+        passTurn(c);
+        expect(threatsOnCrown(c).length).toBeLessThanOrEqual(MAX_THREATS);
+      }
+    }
+  });
+  it("un camp presque effacé faiblit, mais seulement face à un grand royaume", () => {
+    const c = quiet();
+    expect(provincesOf(c, "champagne")).toHaveLength(1);
+    expect(resolve(c, "champagne")).toBe(1);
+    c.reach = 14;
+    expect(resolve(c, "champagne")).toBeLessThan(1);
+    expect(resolve(c, "plantagenets")).toBe(1);
+    expect(resolve(c, "neutral")).toBe(1);
   });
 });

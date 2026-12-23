@@ -47,6 +47,8 @@ const SOCIETY_START = 1;
 const NEUTRAL_CAP = 0.5;
 const GROWTH = 0.26;
 const NEUTRAL_GROWTH = 0.06;
+/** Part de l'excédent perdue par tour. */
+const DECAY = 0.4;
 
 /** Cohésion : au-delà de quelques régions, les distances ralentissent la levée des troupes. Vaut pour toutes les sociétés. */
 export const cohesion = (regions: number): number => 1 / (1 + 0.09 * Math.max(0, regions - 4));
@@ -288,7 +290,9 @@ export function endTurn(w: WorldState): TurnReport {
   for (const id of Object.keys(w.troops)) {
     const owner = w.owner[id];
     const cap = capacityOf(w, id) * (owner === null ? NEUTRAL_CAP : 1);
-    if (w.troops[id] < cap) w.troops[id] += Math.ceil((cap - w.troops[id]) * (owner === null ? NEUTRAL_GROWTH : (GROWTH + LORE_COUNCIL * loreOf(w, owner).council) * held.get(owner)!));
+    // une région ne nourrit pas durablement plus que sa capacité : les grandes armées fondent si elles stationnent
+    if (w.troops[id] > cap) w.troops[id] -= Math.floor((w.troops[id] - cap) * DECAY);
+    else w.troops[id] += Math.ceil((cap - w.troops[id]) * (owner === null ? NEUTRAL_GROWTH : (GROWTH + LORE_COUNCIL * loreOf(w, owner).council) * held.get(owner)!));
   }
   const before = w.year;
   w.year = nextYear(w.year);
