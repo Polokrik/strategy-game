@@ -15,15 +15,17 @@ Sous Windows, `jouer.bat` installe au premier lancement puis ouvre le jeu ; `met
 - **Glisser** d'un de tes territoires vers une cible : la moitié des troupes part. Les pions dorés montrent la route, l'étiquette compare ce qui arrive à ce qui attend.
 - **Balayer** plusieurs de tes territoires avant de finir sur la cible : ils partent tous ensemble.
 - Plusieurs doigts peuvent donner des ordres en même temps.
+- **Pause** : le temps s'arrête et tu dessines ton plan. Glisse de territoire en territoire : la colonne ramasse les troupes en route. Un assaut part une fois ; un flux repart sans cesse. Deux assauts sur la même cible arrivent ensemble.
 - **Renforts auto** : active-les, puis touche les territoires qui enverront leurs troupes au front tout seuls.
 - Deux troupes ennemies sur la même route se percutent : la plus grosse passe, diminuée.
 
-## Les quatre onglets
+## Les trois onglets
 
 - **Jouer** : une échelle de niveaux sans fin. Six leçons, puis des cartes générées, une forteresse tous les cinq niveaux, trois étoiles par niveau. Les pièces gagnées achètent des améliorations permanentes. S'y ajoute un **défi du jour**, la même carte pour tout le monde, avec série de jours et résultat à partager.
 - **Campagne** : l'histoire de France, au tour par tour, sur 26 provinces. Les attaques adverses sont annoncées ; à chaque tour tu attaques, tu défends ou tu passes. L'or paie forteresses, cases de renfort et mercenaires. Trois scénarios, cinq difficultés, une sauvegarde par scénario.
-- **Monde** : l'Europe de l'Ouest à partir de 3000 av. J.-C., 28 régions. Tu choisis combien de troupes envoyer, la chance affichée vient du rapport de forces, et tu joues la bataille ou tu la résous.
-- **Armée** : les améliorations du mode Jouer et les unités de la campagne.
+- **Monde** : la planète entière à partir de 3000 av. J.-C., 64 régions et sept autres peuples (ou l'Europe de l'Ouest, 28 régions). Tu fais glisser tes troupes d'une région à l'autre, tu les regroupes, tu traces des flux qui repartent à chaque tour. La chance affichée vient du rapport de forces, et tu joues la bataille ou tu la résous.
+
+Le bouton **Armée** se trouve là où elle se bat : dans l'onglet Jouer (payé en pièces, pour toujours) et sur la carte de campagne (payé avec l'or de la partie, jusqu'à sa fin).
 
 Les améliorations permanentes ne servent que dans l'échelle de niveaux : ni le défi du jour ni les campagnes n'en tiennent compte.
 

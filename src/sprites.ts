@@ -267,7 +267,7 @@ export const hand = (): Sprite =>
 
 /* ---------- décor ---------- */
 
-export type DecorKind = "pine" | "oak" | "rock" | "hill" | "peak" | "crag" | "reed" | "bush" | "stones";
+export type DecorKind = "pine" | "oak" | "rock" | "hill" | "peak" | "crag" | "reed" | "bush" | "stones" | "palm" | "cactus" | "dune" | "fir";
 const PINE = ["....l....", "...lgg...", "...lgd...", "..lggdd..", "..lgggd..", ".lgggddd.", "..lggdd..", ".llgggdd.", "lggggdddd", "....k....", "....k...."];
 const OAK = ["...llgg...", ".lllgggg..", ".llggggdg.", "llgglggggd", "lgggggggdd", ".gggdgggd.", "..gddddd..", "....kk....", "....kk...."];
 const BUSH = [".llgg.", "llgggd", "lggddd", ".gddd."];
@@ -289,6 +289,9 @@ const decor = (key: string, rows: readonly string[], pal: Record<string, string>
   h: rows.length + 2,
   img: () => make(`d-${key}`, rows[0].length, rows.length, (p) => p.art(rows, pal), ink),
 });
+const PALM = [".ll..ll..", "lggllggl.", "l.gggg.l.", ".lgdkggl.", "lg.dk.dg.", "l...k..l.", "....k....", "...kk....", "...k.....", "..kkk...."];
+const CACTUS = ["...gg..", "g..gg..", "g..gg.g", "gg.gg.g", ".gggdgg", "...gdd.", "...gg..", "...dd.."];
+const DUNE = [".....ll.......", "...llmmdd.....", ".llmmmmmddd.ll", "lmmmmmmmmdddmm"];
 export const DECOR: Record<DecorKind, { w: number; h: number; img: () => Sprite }> = {
   pine: decor("pine", PINE, LEAF_PINE, "#1b3f3a"),
   oak: decor("oak", OAK, LEAF, "#234a34"),
@@ -299,6 +302,10 @@ export const DECOR: Record<DecorKind, { w: number; h: number; img: () => Sprite 
   crag: decor("crag", CRAG, GREY, "#4b4654"),
   reed: decor("reed", REED, LEAF, "#234a34"),
   stones: decor("stones", STONES, GREY, "#4b4654"),
+  palm: decor("palm", PALM, LEAF, "#234a34"),
+  cactus: decor("cactus", CACTUS, LEAF, "#234a34"),
+  dune: decor("dune", DUNE, { l: "#fbeec4", m: "#e9cf8f", d: "#c9a45f" }, "#8f6f3c"),
+  fir: decor("fir", PINE, { ...LEAF_PINE, l: "#ffffff", g: "#8fbfb0" }, "#1b3f3a"),
 };
 
 /* ---------- la mer ---------- */

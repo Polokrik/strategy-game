@@ -1,10 +1,16 @@
 import europe from "../data/world/europe-ouest.json";
+import globe from "../data/world/monde.json";
 import { lang, t } from "../i18n";
 import { START_YEAR } from "./calendar";
 
 export type RegionId = string;
 /** Une société porte l'identifiant de sa région d'origine ; `null` = communautés locales, sans pouvoir commun. */
 export type SocietyId = string;
+export type TheatreId = "monde" | "europe-ouest";
+export type ContinentId = "am-nord" | "am-sud" | "europe" | "afrique" | "asie" | "oceanie";
+/** Relief dominant : de la géographie physique, pour le décor seulement. */
+export type Biome = "froid" | "foret" | "jungle" | "steppe" | "desert" | "montagne";
+type Outline = [number, number][];
 
 export interface Region {
   id: RegionId;
@@ -13,23 +19,112 @@ export interface Region {
   x: number;
   y: number;
   area: number;
-  shape: [number, number][];
+  /** la terre principale, puis les îles */
+  shapes: Outline[];
   neighbors: RegionId[];
+  continent?: ContinentId;
+  biome?: Biome;
 }
 
 export interface Theatre {
-  id: string;
-  name: string;
+  id: TheatreId;
   width: number;
   height: number;
   regions: Region[];
   seaLinks: [RegionId, RegionId][];
+  /** liaisons qui passent par le bord de la carte (détroit de Béring) */
+  wraps: [RegionId, RegionId][];
+  /** autres sociétés au départ */
+  rivals: number;
+  /** régions à tenir pour gagner */
+  goal: number;
+  /** ce que chaque région au-delà de quatre coûte en cohésion */
+  strain: number;
 }
 
-export const THEATRE = europe as unknown as Theatre;
-export const REGIONS: Record<RegionId, Region> = Object.fromEntries(THEATRE.regions.map((r) => [r.id, r]));
+type RawRegion = Omit<Region, "shapes"> & { shape?: Outline; shapes?: Outline[] };
+type Raw = Pick<Theatre, "width" | "height" | "seaLinks"> & { regions: RawRegion[]; wraps?: [RegionId, RegionId][] };
+const load = (raw: unknown, rules: Pick<Theatre, "id" | "rivals" | "goal" | "strain">): Theatre => {
+  const { width, height, seaLinks, wraps = [], regions } = raw as Raw;
+  return { ...rules, width, height, seaLinks, wraps, regions: regions.map(({ shape, shapes, ...r }) => ({ ...r, shapes: shapes ?? [shape!] })) };
+};
+export const THEATRES: Record<TheatreId, Theatre> = {
+  // tenir plus de la moitié du monde suffit : au-delà, l'issue est jouée et la fin ne serait que du ménage
+  monde: load(globe, { id: "monde", rivals: 7, goal: 36, strain: 0.045 }),
+  "europe-ouest": load(europe, { id: "europe-ouest", rivals: 4, goal: europe.regions.length, strain: 0.09 }),
+};
+/** Toutes les régions des deux théâtres : leurs identifiants ne se recoupent pas (vérifié par les tests). */
+export const REGIONS: Record<RegionId, Region> = Object.fromEntries(Object.values(THEATRES).flatMap((th) => th.regions.map((r) => [r.id, r])));
+export const theatreWith = (id: RegionId): Theatre => Object.values(THEATRES).find((th) => th.regions.some((r) => r.id === id))!;
+export const theatreOf = (w: WorldState): Theatre => THEATRES[w.theatre];
+export const CONTINENTS: Record<ContinentId, RegionId[]> = { "am-nord": [], "am-sud": [], europe: [], afrique: [], asie: [], oceanie: [] };
+for (const r of THEATRES.monde.regions) CONTINENTS[r.continent!].push(r.id);
 
 const REGION_EN: Record<RegionId, string> = {
+  alaska: "Alaska",
+  "grand-nord": "Far North",
+  "cote-pacifique": "Pacific Coast",
+  "grandes-plaines": "Great Plains",
+  "bouclier-canadien": "Canadian Shield",
+  labrador: "Labrador",
+  appalaches: "Appalachians",
+  mississippi: "Mississippi",
+  "plateau-mexicain": "Mexican Plateau",
+  isthme: "Isthmus",
+  groenland: "Greenland",
+  "andes-du-nord": "Northern Andes",
+  orenoque: "Orinoco",
+  amazonie: "Amazonia",
+  nordeste: "Nordeste",
+  altiplano: "Altiplano",
+  "plateau-bresilien": "Brazilian Plateau",
+  pampa: "Pampas",
+  patagonie: "Patagonia",
+  "iles-britanniques": "British Isles",
+  scandinavie: "Scandinavia",
+  iberie: "Iberian Peninsula",
+  "plaines-de-l-ouest": "Western Plains",
+  "europe-centrale": "Central Europe",
+  italie: "Italian Peninsula",
+  balkans: "Balkans",
+  "steppe-pontique": "Pontic Steppe",
+  "plaine-russe": "Russian Plain",
+  maghreb: "Maghreb",
+  sahara: "Sahara",
+  nil: "Nile Valley",
+  sahel: "Sahel",
+  tchad: "Chad Basin",
+  corne: "Horn of Africa",
+  congo: "Congo Basin",
+  "grands-lacs": "African Great Lakes",
+  zambeze: "Zambezi",
+  kalahari: "Kalahari",
+  madagascar: "Madagascar",
+  anatolie: "Anatolia",
+  mesopotamie: "Mesopotamia",
+  arabie: "Arabia",
+  "plateau-iranien": "Iranian Plateau",
+  indus: "Indus",
+  gange: "Ganges Plain",
+  deccan: "Deccan",
+  "steppe-kazakhe": "Kazakh Steppe",
+  "siberie-occidentale": "Western Siberia",
+  "siberie-centrale": "Central Siberia",
+  kolyma: "Kolyma",
+  mongolie: "Mongolian Plateau",
+  tibet: "Tibet",
+  "fleuve-jaune": "Yellow River",
+  yangzi: "Yangtze",
+  mandchourie: "Manchuria",
+  japon: "Japanese Archipelago",
+  indochine: "Indochina",
+  sumatra: "Sumatra",
+  borneo: "Borneo",
+  philippines: "Philippines",
+  "nouvelle-guinee": "New Guinea",
+  "ouest-australien": "Western Australia",
+  "est-australien": "Eastern Australia",
+  "nouvelle-zelande": "New Zealand",
   armorique: "Armorica",
   "bassin-parisien": "Paris Basin",
   "val-de-loire": "Loire Valley",
@@ -61,7 +156,7 @@ const REGION_EN: Record<RegionId, string> = {
 };
 export const regionName = (id: RegionId): string => (lang() === "en" ? (REGION_EN[id] ?? REGIONS[id].name) : REGIONS[id].name);
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 /** Savoirs d'une société : une abstraction de jeu en trois familles, sans prétention historique. */
 export type LoreId = "fields" | "tools" | "council";
@@ -72,17 +167,23 @@ export interface Lore extends Record<LoreId, number> {
 }
 export const noLore = (): Lore => ({ points: 0, fields: 0, tools: 0, council: 0 });
 
+/** Troupes engagées, région par région : une armée vient toujours de quelque part. */
+export type Forces = [RegionId, number][];
+export const sizeOf = (f: Forces): number => f.reduce((n, [, k]) => n + k, 0);
+
 /** Une société marche sur une région du joueur : à lui de choisir comment il la défend, avant tout autre ordre. */
 export interface Raid {
   attacker: SocietyId;
   target: RegionId;
-  sent: number;
+  forces: Forces;
 }
 
 /** Ce qui s'est passé pendant un tour, pour la chronique. */
 export interface WorldEvent {
   attacker: SocietyId;
   target: RegionId;
+  /** région d'où partait le gros de l'armée */
+  from: RegionId;
   /** ancien détenteur de la région */
   defender: SocietyId | null;
   sent: number;
@@ -92,7 +193,7 @@ export interface WorldEvent {
 
 export interface WorldState {
   version: typeof SAVE_VERSION;
-  theatre: string;
+  theatre: TheatreId;
   /** année astronomique (voir calendar.ts) */
   year: number;
   turn: number;
@@ -103,8 +204,12 @@ export interface WorldState {
   rivals: SocietyId[];
   owner: Record<RegionId, SocietyId | null>;
   troops: Record<RegionId, number>;
-  /** troupes qui ont déjà combattu ce tour : elles se reposent jusqu'au suivant */
+  /** troupes qui ont déjà marché ou combattu ce tour : elles se reposent jusqu'au suivant */
   spent: Record<RegionId, number>;
+  /** flux du joueur : à chaque tour, le surplus de la région part vers la destination */
+  flows: Record<RegionId, RegionId>;
+  /** les régions de l'arrière sans flux envoient d'elles-mêmes leur surplus au front le plus proche */
+  reserves: boolean;
   lore: Record<SocietyId, Lore>;
   /** attaques contre le joueur qui attendent sa réponse */
   raids: Raid[];

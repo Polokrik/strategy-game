@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { MAP, SCENARIOS } from "../campaign/france";
 import { factionText, historyNote, provinceName } from "../campaign/names";
 import { LEVELS } from "../engine/level";
-import { THEATRE, regionName } from "../world/state";
+import { THEATRES, regionName } from "../world/state";
 import { EN } from "./en";
 import { FR, type Key } from "./fr";
 import { detectLang, setLang, t, tight } from "./index";
@@ -10,7 +10,7 @@ import { detectLang, setLang, t, tight } from "./index";
 afterEach(() => setLang("fr"));
 const holes = (s: string): string[] => [...new Set([...s.matchAll(/\{(\w+)/g)].map((m) => m[1]))].sort();
 /** identiques dans les deux langues, à raison */
-const SAME = new Set(["nav.play", "pause.title", "camp.missions", "camp.diff.0", "camp.diff.2", "common.menu", "common.max", "era.0.perk", "era.3", "nav.label", "up.farms.desc", "game.pause", "camp.missionsOf", "camp.provinces", "camp.held", "camp.heldStyle"]);
+const SAME = new Set(["nav.play", "pause.title", "camp.missions", "camp.diff.0", "camp.diff.2", "common.menu", "common.max", "era.0.perk", "era.3", "nav.label", "up.farms.desc", "world.land.europe", "game.pause", "camp.missionsOf", "camp.provinces", "camp.held", "camp.heldStyle"]);
 
 describe("dictionnaires", () => {
   const keys = Object.keys(FR) as Key[];
@@ -58,7 +58,7 @@ describe("contenu", () => {
     }
     expect(provinceName("normandie")).toBe("Normandy");
     expect(factionText("plantagenets")).toMatchObject({ name: "The Plantagenets", pl: 2 });
-    for (const r of THEATRE.regions) expect(regionName(r.id)).not.toMatch(/^(Vallée|Plaine|Bassin|Côte)/);
+    for (const r of Object.values(THEATRES).flatMap((th) => th.regions)) expect(regionName(r.id)).not.toMatch(/^(Vallée|Plaine|Bassin|Côte)/);
     for (const l of LEVELS) expect(l.notion.en).not.toBe(l.notion.fr);
     for (const s of SCENARIOS) expect(s.blurb.en).not.toBe(s.blurb.fr);
   });

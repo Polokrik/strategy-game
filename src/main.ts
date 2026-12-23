@@ -17,7 +17,6 @@ import { type View, drawBackdrop, drawBattle, frameOf, pixelRatio } from "./rend
 import { change, settings } from "./settings";
 import { applyTheme } from "./theme";
 import { $, type ResultSpec, applyStrings, copyText, initAsk, segmented, showResult } from "./ui";
-import { WORLD_SIZE } from "./world/render";
 import { createWorldScreen } from "./world/screen";
 
 /** Chef d'orchestre : quel écran est affiché, où va la carte, et la boucle d'affichage. Chaque écran gère le reste. */
@@ -34,6 +33,8 @@ const noFx = new Fx();
 let mode: Mode = "menu";
 let tab: Tab = "play";
 let view: View = { w: 1, h: 1, scale: 1, offX: 0, offY: 0 };
+/** Place laissée à la carte, en pixels CSS. */
+let room = { w: 1, h: 1 };
 
 /* ---------- mise en page ---------- */
 
@@ -66,7 +67,7 @@ function insets(): { top: number; bottom: number; left: number; right: number } 
 /** Étendue de ce qui est affiché, en unités monde, et décalage de son origine. */
 function extent(): { w: number; h: number; ox: number; oy: number } {
   if (mode === "game") return battle.extent();
-  if (mode === "world" || (mode === "menu" && tab === "world")) return { ...WORLD_SIZE, ox: 0, oy: 0 };
+  if (mode === "world" || (mode === "menu" && tab === "world")) return world.extent();
   if (mode !== "menu" && mode !== "result") return { ...CAMPAIGN_WORLD, ox: 0, oy: 0 };
   if (tab === "campaign") return { ...CAMPAIGN_WORLD, ox: 0, oy: 0 };
   return frameOf(arcade.preview());
@@ -81,17 +82,18 @@ function layout(): void {
   // en écran large, les renforts se logent au bout de la barre du haut : toute la hauteur va à la carte
   const dock = $("dock");
   $("hud").style.right = mode === "game" && isWide() && !dock.hidden ? `${dock.offsetWidth + 16}px` : "";
-  const world = extent();
+  const land = extent();
   const { top, bottom, left, right } = insets();
   const areaW = Math.max(80, window.innerWidth - left - right) * dpr;
   const areaH = Math.max(80, window.innerHeight - top - bottom) * dpr;
-  const scale = Math.min(areaW / world.w, areaH / world.h);
+  const scale = Math.min(areaW / land.w, areaH / land.h);
+  room = { w: areaW / dpr, h: areaH / dpr };
   view = {
     w,
     h,
     scale,
-    offX: left * dpr + (areaW - world.w * scale) / 2 + world.ox * scale,
-    offY: top * dpr + (areaH - world.h * scale) / 2 + world.oy * scale,
+    offX: left * dpr + (areaW - land.w * scale) / 2 + land.ox * scale,
+    offY: top * dpr + (areaH - land.h * scale) / 2 + land.oy * scale,
   };
 }
 
@@ -149,7 +151,7 @@ const showEnd = (r: ResultSpec): void => {
 const battle = createBattle({ enter: () => setMode("game"), layout, isWide, reducedMotion: () => still.matches });
 const arcade = createArcade({ mode: setMode, layout, refreshMenu, battle: startBattle, result: showEnd, isWide });
 const campaign = createCampaignScreen({ mode: setMode, layout, refreshMenu, battle: startBattle, result: showEnd });
-const world = createWorldScreen({ mode: setMode, layout, battle: startBattle, result: showEnd });
+const world = createWorldScreen({ mode: setMode, layout, area: () => room, battle: startBattle, result: showEnd });
 
 /* ---------- gestes ---------- */
 
@@ -160,11 +162,11 @@ canvas.addEventListener("pointerdown", (e) => {
   else if (mode === "game") battle.down(e.pointerId, ...toWorld(e));
 });
 canvas.addEventListener("pointermove", (e) => {
-  if (mode === "world") world.move(e, view);
+  if (mode === "world") world.move(e);
   else if (mode === "game") battle.move(e.pointerId, ...toWorld(e));
 });
 canvas.addEventListener("pointerup", (e) => {
-  if (mode === "world") world.up(e, view);
+  if (mode === "world") world.up(e);
   else if (mode === "game") battle.up(e.pointerId, ...toWorld(e));
 });
 canvas.addEventListener("pointercancel", (e) => {

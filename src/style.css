@@ -1353,3 +1353,23 @@ li:has(.locked) .mini {
     transition: none !important;
   }
 }
+
+button.chip.pick {
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+}
+button.chip.pick[aria-pressed="false"] {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.chips:empty {
+  display: none;
+}
+/* au doigt, on pince pour zoomer : ces boutons prendraient une ligne entière sur un téléphone */
+@media (pointer: coarse) {
+  #world-minus,
+  #world-plus {
+    display: none;
+  }
+}

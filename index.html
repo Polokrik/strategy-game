@@ -92,6 +92,7 @@
       <h2 id="wp-name"></h2>
       <div class="chips" id="wp-chips"></div>
       <label id="wp-send" hidden><span><span data-i18n="world.send"></span> <b id="wp-sent"></b></span><input id="wp-range" type="range" min="1" max="1" step="1" /></label>
+      <div class="chips" id="wp-from"></div>
       <p class="note" id="wp-note"></p>
       <ul id="wp-log"></ul>
       <div class="row">
@@ -153,9 +154,9 @@
 
         <div class="pane" id="pane-world" role="tabpanel" hidden>
           <section class="card frame">
-            <p class="eyebrow" data-i18n="world.eyebrow"></p>
-            <h2 data-i18n="world.theatre"></h2>
-            <p class="note" data-i18n="world.blurb"></p>
+            <h2 data-i18n="world.title"></h2>
+            <div class="seg" id="w-theatre"></div>
+            <p class="note" id="w-blurb"></p>
             <div class="row">
               <button id="w-continue" class="btn btn-green"></button>
               <button id="w-new" class="btn btn-blue" data-i18n="common.newGame"></button>
@@ -192,7 +193,8 @@
         <div class="panel">
           <p class="eyebrow" id="lore-points"></p>
           <ul id="lore-list" class="list"></ul>
-          <p class="tiny" data-i18n="world.loreNote"></p>
+          <div class="chips" id="lore-lands"></div>
+          <p class="tiny" id="lore-note"></p>
         </div>
         <button id="lore-ok" class="btn btn-green" data-i18n="common.close"></button>
       </div>

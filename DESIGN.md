@@ -287,3 +287,11 @@ Trois parties par ligne : c'est un ordre de grandeur. Le bot ne balaie pas et ne
 - Le partage du défi échouait en silence quand l'appareil le refusait.
 
 **Non vérifié** : aucun essai sur un vrai téléphone ; les sons ont été contrôlés par leurs niveaux (crête sous 0,7, pas de saturation), pas à l'oreille.
+
+## Plan de bataille, armée de campagne et vrai monde (retour de jeu du 23 déc. 2026)
+
+- **La pause devient un plan de bataille.** On y trace des chemins de territoire en territoire ; la colonne ramasse les garnisons au passage (elle laisse 3 troupes). Un chemin est un assaut unique ou un flux continu (3 au plus). Les assauts vers une même cible sont décalés pour arriver ensemble. Cela tranche la question laissée ouverte plus haut (« Pause avec ordres »). Conséquence assumée : la vitesse du joueur compte moins, donc les niveaux réglés sur un joueur sans pause deviennent plus faciles. Non mesuré ; le journal de jeu note désormais les batailles jouées avec un plan.
+- **Renforts auto** : un village neutre à côté ne bloque plus une case cochée. Elle le prend si elle le peut, sinon elle renforce le front le plus menacé.
+- **L'onglet Armée disparaît.** Il montrait des unités qu'on ne pouvait pas améliorer. L'armée s'améliore là où elle se bat. En campagne : fantassins (+3 troupes par niveau), cavaliers, arbalétriers, artillerie (+0,1 au multiplicateur par niveau), trois niveaux à 30, 55 et 90 or, jusqu'à la fin de la campagne. La case auto s'achète au même endroit. Les adversaires n'ont que l'effet de base, avec leur retard d'époque.
+- **Mesures, « La France se fait »** (bot qui décide toutes les 2,6 s, deux parties par case) : en Facile, victoire aux tours 30 à 41 avec ou sans unités. En Normal, enlisement au tour 70 sans entraîner ses unités (12 et 15 provinces), victoire aux tours 38 et 39 en les entraînant. En Dur, enlisement (5 et 16 provinces) ; en Cruel, une défaite et une partie réduite à 1 province. L'échantillon est petit.
+- **Monde** : voir docs/WORLD_CAMPAIGN.md.

@@ -3,7 +3,7 @@ import { type LevelDef, blob, union } from "../engine/level";
 import { type MapSpec, generateMap } from "../engine/mapgen";
 import { t } from "../i18n";
 import { powerOf } from "./rules";
-import { REGIONS, type Raid, type RegionId, type WorldState, regionName, societyName } from "./state";
+import { REGIONS, type Raid, type RegionId, type WorldState, regionName, sizeOf, societyName } from "./state";
 
 /**
  * Ce que la bataille en temps réel a besoin de savoir d'une attaque de la campagne Monde. Le moteur ne connaît
@@ -32,7 +32,7 @@ const FIELDS: Record<1 | 2 | 3, Omit<MapSpec, "seed" | "starts">> = {
 
 const hashOf = (s: string): number => [...s].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) | 0, 7);
 
-const sizeOf = (area: number): 1 | 2 | 3 => (area < 130 ? 1 : area < 200 ? 2 : 3);
+const fieldOf = (area: number): 1 | 2 | 3 => (area < 130 ? 1 : area < 200 ? 2 : 3);
 
 export function contextOf(w: WorldState, target: RegionId, sent: number): BattleContext {
   const r = REGIONS[target];
@@ -42,7 +42,7 @@ export function contextOf(w: WorldState, target: RegionId, sent: number): Battle
     notion: t("world.battleNote", { n: sent, def: w.troops[target], who: societyName(w.owner[target]) }),
     ratio,
     defending: false,
-    size: sizeOf(r.area),
+    size: fieldOf(r.area),
     seed: Math.abs((w.seed ^ hashOf(target)) | 0) % 100000,
   };
 }
@@ -52,10 +52,10 @@ export function defenseContext(w: WorldState, raid: Raid): BattleContext {
   const r = REGIONS[raid.target];
   return {
     title: t("world.defense", { name: regionName(raid.target) }),
-    notion: t("world.raidText", { who: societyName(raid.attacker), name: regionName(raid.target), n: raid.sent, def: w.troops[raid.target] }),
-    ratio: (w.troops[raid.target] * powerOf(w, w.player)) / (Math.max(1, raid.sent) * powerOf(w, raid.attacker)),
+    notion: t("world.raidText", { who: societyName(raid.attacker), name: regionName(raid.target), n: sizeOf(raid.forces), def: w.troops[raid.target] }),
+    ratio: (w.troops[raid.target] * powerOf(w, w.player)) / (Math.max(1, sizeOf(raid.forces)) * powerOf(w, raid.attacker)),
     defending: true,
-    size: sizeOf(r.area),
+    size: fieldOf(r.area),
     seed: Math.abs((w.seed ^ hashOf(raid.target + raid.attacker)) | 0) % 100000,
   };
 }

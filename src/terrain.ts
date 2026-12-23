@@ -179,11 +179,29 @@ export class Terrain {
     const out = new Int16Array(W * H).fill(NONE);
     const amp = warp * res;
     const wave = (x: number, y: number, s: number) => (noise2(x / (24 * res), y / (24 * res), s + 4) - 0.5) * 1.5 + (noise2(x / (11 * res), y / (11 * res), s) - 0.5) * 1.6 + (noise2(x / (4 * res), y / (4 * res), s + 9) - 0.5) * 0.7;
-    for (let y = 0; y < H; y++)
-      for (let x = 0; x < W; x++) {
-        const sx = Math.round(x + wave(x, y, this.seed) * amp);
-        const sy = Math.round(y + wave(x, y, this.seed + 31) * amp);
-        if (sx >= 0 && sy >= 0 && sx < W && sy < H) out[y * W + x] = flat[sy * W + sx];
+    // en pleine terre ou en pleine mer, la déformation ne change rien : on ne la calcule qu'à portée d'une limite
+    const BLOCK = 8;
+    const far = Math.ceil(amp * 1.9) + 1;
+    const plain = (x0: number, y0: number): boolean => {
+      const x1 = Math.min(W - 1, x0 + BLOCK + far);
+      const y1 = Math.min(H - 1, y0 + BLOCK + far);
+      const id = flat[y0 * W + x0];
+      for (let y = Math.max(0, y0 - far); y <= y1; y++) for (let x = Math.max(0, x0 - far); x <= x1; x++) if (flat[y * W + x] !== id) return false;
+      return true;
+    };
+    for (let y0 = 0; y0 < H; y0 += BLOCK)
+      for (let x0 = 0; x0 < W; x0 += BLOCK) {
+        const same = plain(x0, y0);
+        for (let y = y0; y < Math.min(H, y0 + BLOCK); y++)
+          for (let x = x0; x < Math.min(W, x0 + BLOCK); x++) {
+            if (same) {
+              out[y * W + x] = flat[y * W + x];
+              continue;
+            }
+            const sx = Math.round(x + wave(x, y, this.seed) * amp);
+            const sy = Math.round(y + wave(x, y, this.seed + 31) * amp);
+            if (sx >= 0 && sy >= 0 && sx < W && sy < H) out[y * W + x] = flat[sy * W + sx];
+          }
       }
     return out;
   }
