@@ -295,3 +295,8 @@ Trois parties par ligne : c'est un ordre de grandeur. Le bot ne balaie pas et ne
 - **L'onglet Armée disparaît.** Il montrait des unités qu'on ne pouvait pas améliorer. L'armée s'améliore là où elle se bat. En campagne : fantassins (+3 troupes par niveau), cavaliers, arbalétriers, artillerie (+0,1 au multiplicateur par niveau), trois niveaux à 30, 55 et 90 or, jusqu'à la fin de la campagne. La case auto s'achète au même endroit. Les adversaires n'ont que l'effet de base, avec leur retard d'époque.
 - **Mesures, « La France se fait »** (bot qui décide toutes les 2,6 s, deux parties par case) : en Facile, victoire aux tours 30 à 41 avec ou sans unités. En Normal, enlisement au tour 70 sans entraîner ses unités (12 et 15 provinces), victoire aux tours 38 et 39 en les entraînant. En Dur, enlisement (5 et 16 provinces) ; en Cruel, une défaite et une partie réduite à 1 province. L'échantillon est petit.
 - **Monde** : voir docs/WORLD_CAMPAIGN.md.
+
+## Pauses comptées, âges et alliances (retour de jeu du 23 déc. 2026)
+
+- **Trois pauses stratégiques par bataille** (`MAX_PLANS`). Une pause n'est décomptée qu'au premier chemin tracé : regarder la carte, prendre un appel ou se retirer reste toujours possible. Effacer un flux aussi.
+- **Monde** : plus grand (133 régions), six âges de dix tours, unités qui se modernisent, trêves et alliances. Règles et mesures : docs/WORLD_CAMPAIGN.md. Les unités de chaque âge se voient toutes ensemble dans `dev/units.html`.

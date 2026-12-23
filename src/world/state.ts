@@ -49,8 +49,8 @@ const load = (raw: unknown, rules: Pick<Theatre, "id" | "rivals" | "goal" | "str
   return { ...rules, width, height, seaLinks, wraps, regions: regions.map(({ shape, shapes, ...r }) => ({ ...r, shapes: shapes ?? [shape!] })) };
 };
 export const THEATRES: Record<TheatreId, Theatre> = {
-  // tenir plus de la moitié du monde suffit : au-delà, l'issue est jouée et la fin ne serait que du ménage
-  monde: load(globe, { id: "monde", rivals: 7, goal: 36, strain: 0.045 }),
+  // tenir six régions sur dix suffit : au-delà, l'issue est jouée et la fin ne serait que du ménage
+  monde: load(globe, { id: "monde", rivals: 11, goal: 80, strain: 0.16 }),
   "europe-ouest": load(europe, { id: "europe-ouest", rivals: 4, goal: europe.regions.length, strain: 0.09 }),
 };
 /** Toutes les régions des deux théâtres : leurs identifiants ne se recoupent pas (vérifié par les tests). */
@@ -62,68 +62,137 @@ for (const r of THEATRES.monde.regions) CONTINENTS[r.continent!].push(r.id);
 
 const REGION_EN: Record<RegionId, string> = {
   alaska: "Alaska",
+  yukon: "Yukon",
   "grand-nord": "Far North",
+  "terre-de-baffin": "Baffin Island",
   "cote-pacifique": "Pacific Coast",
+  rocheuses: "Rocky Mountains",
+  prairies: "Prairies",
   "grandes-plaines": "Great Plains",
   "bouclier-canadien": "Canadian Shield",
   labrador: "Labrador",
+  "saint-laurent": "Saint Lawrence",
+  "grands-lacs-d-amerique": "American Great Lakes",
   appalaches: "Appalachians",
   mississippi: "Mississippi",
+  floride: "Florida",
+  "rio-grande": "Rio Grande",
+  "grand-bassin": "Great Basin",
+  "desert-de-sonora": "Sonoran Desert",
   "plateau-mexicain": "Mexican Plateau",
+  yucatan: "Yucatán",
   isthme: "Isthmus",
+  "grandes-antilles": "Greater Antilles",
   groenland: "Greenland",
   "andes-du-nord": "Northern Andes",
   orenoque: "Orinoco",
+  guyanes: "Guiana Highlands",
+  "haute-amazonie": "Upper Amazon",
   amazonie: "Amazonia",
+  xingu: "Xingu",
   nordeste: "Nordeste",
   altiplano: "Altiplano",
+  pantanal: "Pantanal",
   "plateau-bresilien": "Brazilian Plateau",
+  "gran-chaco": "Gran Chaco",
+  "bassin-du-parana": "Paraná Basin",
+  atacama: "Atacama",
   pampa: "Pampas",
   patagonie: "Patagonia",
+  "terre-de-feu": "Tierra del Fuego",
+  islande: "Iceland",
   "iles-britanniques": "British Isles",
   scandinavie: "Scandinavia",
+  laponie: "Lapland",
   iberie: "Iberian Peninsula",
   "plaines-de-l-ouest": "Western Plains",
   "europe-centrale": "Central Europe",
+  "rivages-baltes": "Baltic Shores",
+  carpates: "Carpathians",
   italie: "Italian Peninsula",
   balkans: "Balkans",
   "steppe-pontique": "Pontic Steppe",
   "plaine-russe": "Russian Plain",
+  petchora: "Pechora",
+  "basse-volga": "Lower Volga",
+  caucase: "Caucasus",
+  oural: "Urals",
   maghreb: "Maghreb",
+  "haut-atlas": "High Atlas",
+  adrar: "Adrar",
   sahara: "Sahara",
+  "desert-libyque": "Libyan Desert",
   nil: "Nile Valley",
+  nubie: "Nubia",
+  senegambie: "Senegambia",
   sahel: "Sahel",
+  "golfe-de-guinee": "Gulf of Guinea",
+  "bas-niger": "Lower Niger",
   tchad: "Chad Basin",
+  oubangui: "Ubangi",
+  sudd: "Sudd Marshes",
+  "hauts-plateaux": "Ethiopian Highlands",
   corne: "Horn of Africa",
   congo: "Congo Basin",
   "grands-lacs": "African Great Lakes",
+  "plateau-de-bie": "Bié Plateau",
   zambeze: "Zambezi",
+  ruvuma: "Ruvuma",
   kalahari: "Kalahari",
+  limpopo: "Limpopo",
+  karoo: "Karoo",
   madagascar: "Madagascar",
   anatolie: "Anatolia",
+  "cote-du-levant": "Levant Coast",
   mesopotamie: "Mesopotamia",
   arabie: "Arabia",
+  hadramaout: "Hadhramaut",
   "plateau-iranien": "Iranian Plateau",
+  makran: "Makran",
+  "hindou-kouch": "Hindu Kush",
+  "amou-daria": "Amu Darya",
   indus: "Indus",
   gange: "Ganges Plain",
+  brahmapoutre: "Brahmaputra",
+  narmada: "Narmada",
   deccan: "Deccan",
   "steppe-kazakhe": "Kazakh Steppe",
+  altai: "Altai",
+  "bassin-du-tarim": "Tarim Basin",
+  tibet: "Tibet",
   "siberie-occidentale": "Western Siberia",
   "siberie-centrale": "Central Siberia",
+  taimyr: "Taymyr",
+  lena: "Lena Valley",
+  baikal: "Baikal",
   kolyma: "Kolyma",
+  tchoukotka: "Chukotka",
+  kamtchatka: "Kamchatka",
+  "bassin-de-l-amour": "Amur Basin",
   mongolie: "Mongolian Plateau",
-  tibet: "Tibet",
-  "fleuve-jaune": "Yellow River",
-  yangzi: "Yangtze",
+  gobi: "Gobi",
   mandchourie: "Manchuria",
+  "peninsule-coreenne": "Korean Peninsula",
   japon: "Japanese Archipelago",
+  "fleuve-jaune": "Yellow River",
+  "bassin-rouge": "Red Basin",
+  yangzi: "Yangtze",
+  "riviere-des-perles": "Pearl River",
+  irrawaddy: "Irrawaddy",
   indochine: "Indochina",
+  "peninsule-malaise": "Malay Peninsula",
   sumatra: "Sumatra",
+  java: "Java",
   borneo: "Borneo",
+  celebes: "Sulawesi",
   philippines: "Philippines",
+  "monts-maoke": "Maoke Mountains",
   "nouvelle-guinee": "New Guinea",
+  kimberley: "Kimberley",
   "ouest-australien": "Western Australia",
+  "centre-rouge": "Red Centre",
   "est-australien": "Eastern Australia",
+  murray: "Murray Basin",
   "nouvelle-zelande": "New Zealand",
   armorique: "Armorica",
   "bassin-parisien": "Paris Basin",
@@ -156,16 +225,37 @@ const REGION_EN: Record<RegionId, string> = {
 };
 export const regionName = (id: RegionId): string => (lang() === "en" ? (REGION_EN[id] ?? REGIONS[id].name) : REGIONS[id].name);
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
-/** Savoirs d'une société : une abstraction de jeu en trois familles, sans prétention historique. */
-export type LoreId = "fields" | "tools" | "council";
-export const LORES: readonly LoreId[] = ["fields", "tools", "council"];
+/** Les trois lignées d'unités d'un peuple : chacune se modernise d'âge en âge. Des archétypes, pas des armées historiques. */
+export type LineId = "foot" | "horse" | "siege";
+export const LINES: readonly LineId[] = ["foot", "horse", "siege"];
+/** Savoirs d'une société : une abstraction de jeu, sans prétention historique. Les points servent à vivre ou à s'armer. */
+export type CraftId = "fields" | "council";
+export const CRAFTS: readonly CraftId[] = ["fields", "council"];
+export type LoreId = CraftId | LineId;
+export const LORES: readonly LoreId[] = [...LINES, ...CRAFTS];
 export interface Lore extends Record<LoreId, number> {
   /** points de savoir en réserve */
   points: number;
 }
-export const noLore = (): Lore => ({ points: 0, fields: 0, tools: 0, council: 0 });
+/** Une lignée part au rang 1 ; les autres savoirs partent de zéro. */
+export const noLore = (): Lore => ({ points: 0, fields: 0, council: 0, foot: 1, horse: 1, siege: 1 });
+
+/** Accord entre deux peuples. Une trêve interdit de s'attaquer ; une alliance ajoute un soutien au combat. */
+export type PactKind = "truce" | "ally";
+export interface Pact {
+  a: SocietyId;
+  b: SocietyId;
+  kind: PactKind;
+  /** tour où l'accord s'éteint ; absent, il dure jusqu'à la rupture */
+  until?: number;
+}
+/** Proposition d'un autre peuple, qui attend la réponse du joueur. */
+export interface Offer {
+  from: SocietyId;
+  kind: PactKind;
+}
 
 /** Troupes engagées, région par région : une armée vient toujours de quelque part. */
 export type Forces = [RegionId, number][];
@@ -211,6 +301,12 @@ export interface WorldState {
   /** les régions de l'arrière sans flux envoient d'elles-mêmes leur surplus au front le plus proche */
   reserves: boolean;
   lore: Record<SocietyId, Lore>;
+  pacts: Pact[];
+  /** confiance de chaque peuple envers le joueur, de -100 à 100 */
+  trust: Record<SocietyId, number>;
+  /** propositions en attente, et dernier tour où chacun en a fait une */
+  offers: Offer[];
+  asked: Record<SocietyId, number>;
   /** attaques contre le joueur qui attendent sa réponse */
   raids: Raid[];
   status: "playing" | "won" | "lost";

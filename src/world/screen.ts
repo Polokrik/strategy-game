@@ -2,16 +2,23 @@ import { pips } from "../army";
 import { sfx } from "../audio";
 import type { BattleRequest, BattleResult } from "../battle";
 import { percent, t } from "../i18n";
-import { type IconName, icon } from "../icons";
+import { type IconName, icon, imageOf } from "../icons";
 import { type View, pixelRatio } from "../render";
 import { buzz } from "../settings";
+import { engine, footman, mount } from "../sprites";
 import { store } from "../store";
+import { OWNER } from "../theme";
 import { $, type ResultSpec, ask, btn, chip, el, fmtTime, label, segmented, toast } from "../ui";
 import { battleFor, contextOf, defenseContext } from "./battle";
-import { START_YEAR, formatYear, stepAt } from "./calendar";
+import { AGES, START_YEAR, ageAt, formatYear, stepAt, turnsBetween } from "./calendar";
+import { GIFT, MAX_PACTS, TRUCE_TURNS, answer, bond, bound, breakPact, canTalk, gift, moodOf, pactsOf, propose, refusalOf, supportOf, touching } from "./diplomacy";
 import { PULSE_TIME, type WorldOrder, type WorldPulse, WORLD_MARGIN, drawWorld, regionAt, sizeOfTheatre, toneOf } from "./render";
 import {
+  FOOT_DEFENSE,
+  HORSE_SPARED,
+  HORSE_SPEED,
   LORE_MAX,
+  SIEGE_ATTACK,
   type Move,
   CONTINENT_LORE,
   atFront,
@@ -25,6 +32,10 @@ import {
   deserialize,
   endTurn,
   enough,
+  forcesOf,
+  isLine,
+  loreCap,
+  unitKey,
   growthOf,
   holdChance,
   learn,
@@ -36,7 +47,6 @@ import {
   newWorld,
   plannedMoves,
   playerAttack,
-  powerOf,
   routeOf,
   serialize,
   setFlow,
@@ -50,9 +60,12 @@ import {
   CONTINENTS,
   type ContinentId,
   LORES,
-  type LoreId,
+  type CraftId,
+  type LineId,
+  type PactKind,
   REGIONS,
   type RegionId,
+  type SocietyId,
   THEATRES,
   type TheatreId,
   type WorldEvent,
@@ -74,7 +87,19 @@ const ZOOM_PLAY = 7;
 const ZOOM_MAX = 15;
 /** Largeur de carte visible au début, sur un écran étroit. */
 const SPAN = 62;
-const LORE_ICONS: Record<LoreId, IconName> = { fields: "wheat", tools: "hammer", council: "council" };
+const CRAFT_ICONS: Record<CraftId, IconName> = { fields: "wheat", council: "council" };
+/** Portrait de l'unité d'une lignée à un rang donné, aux couleurs du joueur. */
+const PORTRAITS: Record<LineId, (rank: number) => HTMLElement> = {
+  foot: (k) => imageOf(footman(OWNER[1], 0, k), 3),
+  horse: (k) => imageOf(mount(OWNER[1], 0, k), 2),
+  siege: (k) => imageOf(engine(OWNER[1], 0, k), k === 1 ? 3 : 2),
+};
+/** Ce qu'apporte une lignée à un rang donné. */
+const effectOf = (id: LineId, rank: number): string => {
+  const at = (step: number): number => Math.round(step * (rank - 1) * 100);
+  return id === "horse" ? t("lore.horse.now", { n: at(HORSE_SPARED), m: at(HORSE_SPEED) }) : id === "foot" ? t("lore.foot.now", { n: at(FOOT_DEFENSE) }) : t("lore.siege.now", { n: at(SIEGE_ATTACK) });
+};
+const MOODS = [-15, 10, 35] as const;
 
 /** Ce que l'écran Monde demande au reste du jeu : il ne connaît ni l'échelle ni la campagne de France. */
 export interface WorldHost {
@@ -180,6 +205,12 @@ export function createWorldScreen(host: WorldHost) {
     $("wp-note").textContent = note;
   };
 
+  /** Pastille du bandeau : une icône et des chiffres, la phrase complète pour les lecteurs d'écran. */
+  const pill = (id: string, name: IconName, key: "world.army" | "world.regions", vars: Record<string, string | number>, short: string): void => {
+    $(id).replaceChildren(icon(name, 2), el("span", "", short.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]))));
+    $(id).setAttribute("aria-label", t(key, vars));
+    $(id).title = t(key, vars);
+  };
   const signed = (n: number): string => (n > 0 ? `+${n}` : String(n));
   const live = (): boolean => !picking && world?.status === "playing";
   /** Régions qui participent vraiment à l'ordre : celles que le joueur n'a pas écartées. */
@@ -200,9 +231,9 @@ export function createWorldScreen(host: WorldHost) {
     end.hidden = true;
     $("wp-log").replaceChildren();
     $("world-panel").classList.remove("raid");
-    for (const id of ["world-troops", "world-land", "world-lore"]) $(id).hidden = picking;
+    for (const id of ["world-troops", "world-land", "world-lore", "world-people"]) $(id).hidden = picking;
     // un flux reste dessiné même quand il n'a rien à envoyer ce tour : sinon on le croirait effacé
-    moves = !live() || world!.raids.length ? [] : [...Object.entries(world!.flows).map(([from, to]) => ({ from, to })), ...plannedMoves(world!).filter((m) => !world!.flows[m.from])];
+    moves = !live() || world!.raids.length || world!.offers.length ? [] : [...Object.entries(world!.flows).map(([from, to]) => ({ from, to })), ...plannedMoves(world!).filter((m) => !world!.flows[m.from])];
 
     if (picking) {
       const head = t(`world.theatre.${theatre}`);
@@ -213,20 +244,22 @@ export function createWorldScreen(host: WorldHost) {
       if (!pick) return face(null, head, t("world.pick"), t("world.pickNote"));
       face(null, head, regionName(pick), t("world.pickHint"));
       chips.append(chip(t("world.feeds", { n: baseCapacity(pick) })), chip(t("camp.neighbors", { n: REGIONS[pick].neighbors.length })));
+      if (REGIONS[pick].neighbors.length < 3) chips.append(chip(t("world.hard"), "alert"));
       return;
     }
 
     const w = world!;
     const lands = regionsOf(w, w.player);
     $("world-when").textContent = t("world.when", { year: formatYear(w.year), n: w.turn + 1 });
-    $("world-troops").textContent = t("world.army", { n: troopsOf(w, w.player), up: signed(lands.reduce((n, id) => n + growthOf(w, id), 0)) });
-    $("world-land").textContent = t("world.regions", { n: lands.length, total: map().goal });
+    pill("world-troops", "swords", "world.army", { n: troopsOf(w, w.player), up: signed(lands.reduce((n, id) => n + growthOf(w, id), 0)) }, "{n} ({up})");
+    pill("world-land", "castle", "world.regions", { n: lands.length, total: map().goal }, "{n}/{total}");
     const mine = loreOf(w, w.player);
     $("lore-n").textContent = String(mine.points);
     btn("world-lore").classList.toggle("ready", LORES.some((id) => canLearn(w, w.player, id)));
+    $("people-n").textContent = `${pactsOf(w).length}/${MAX_PACTS}`;
 
     if (w.status !== "playing") {
-      face(null, formatYear(w.year), t(w.status === "won" ? "world.wonTitle" : "world.lostTitle"), t("world.over"));
+      face(null, formatYear(w.year), verdict(w), t("world.over"));
       return;
     }
 
@@ -236,10 +269,21 @@ export function createWorldScreen(host: WorldHost) {
       $("world-panel").classList.add("raid");
       face(toneOf(w, raid.attacker).fill, t("world.raid"), regionName(raid.target), t("world.raidText", { who: societyName(raid.attacker), name: regionName(raid.target), n: sizeOf(raid.forces), def: w.troops[raid.target] }));
       chips.append(chip(t("world.raidOdds", { n: p }), p < 50 ? "alert" : p >= 75 ? "good" : ""));
+      forceChips(w, raid.attacker, raid.target, sizeOf(raid.forces));
       main.hidden = false;
       main.textContent = t("world.defend");
       second.hidden = false;
       label(second, t("world.resolve"), percent(p));
+      return;
+    }
+
+    const offer = w.offers[0];
+    if (offer) {
+      face(toneOf(w, offer.from).fill, t("world.offer"), societyName(offer.from), t(`world.offer.${offer.kind}`, { who: societyName(offer.from), n: TRUCE_TURNS }));
+      chips.append(chip(t("world.lands", { n: regionsOf(w, offer.from).length })), chip(t(`diplo.mood.${moodRank(w, offer.from)}`)));
+      main.hidden = second.hidden = false;
+      main.textContent = t("world.accept");
+      second.textContent = t("world.refuse");
       return;
     }
 
@@ -248,7 +292,7 @@ export function createWorldScreen(host: WorldHost) {
     if (order) return renderOrder(w);
     if (aim) return face(toneOf(w, w.player).fill, t("world.from", { name: regionName(aim) }), t("world.aim"), t("world.aimNote"));
     if (!selected) {
-      face(toneOf(w, w.player).fill, t("world.yours"), t("world.choose"), t("world.chooseNote"));
+      face(toneOf(w, w.player).fill, `${t("world.yours")} · ${ageName(ageAt(w.year))}`, t("world.choose"), t("world.chooseNote"));
       if (lands.length > 2) {
         second.hidden = false;
         label(second, t("world.reserves"), t(w.reserves ? "world.reservesOn" : "world.reservesOff"));
@@ -262,8 +306,14 @@ export function createWorldScreen(host: WorldHost) {
     face(toneOf(w, owner).fill, own ? t("world.yours") : societyName(owner), regionName(selected), "");
     chips.append(chip(t("world.troops", { n: w.troops[selected] })));
     if (!own) {
-      if (powerOf(w, owner) > 1) chips.append(chip(t("world.power", { n: Math.round(powerOf(w, owner) * 100) })));
-      $("wp-note").textContent = t(targetsOf(w, w.player).includes(selected) ? "world.empty" : "world.far");
+      const pact = owner && bond(w, w.player, owner);
+      if (owner) chips.append(chip(t(unitKey("foot", loreOf(w, owner).foot))));
+      if (pact) chips.append(chip(pactText(w, owner), "good"));
+      $("wp-note").textContent = t(pact ? "world.pact" : targetsOf(w, w.player).includes(selected) ? "world.empty" : "world.far");
+      if (owner) {
+        second.hidden = false;
+        second.textContent = t("diplo.title");
+      }
       return;
     }
     const grow = growthOf(w, selected);
@@ -280,6 +330,30 @@ export function createWorldScreen(host: WorldHost) {
       second.hidden = false;
       second.textContent = t("world.flowStop");
     }
+  }
+
+  const ageName = (k: number): string => t(`age.${k as 1}`);
+  const moodRank = (w: WorldState, s: SocietyId): 0 | 1 | 2 | 3 => MOODS.filter((m) => moodOf(w, s) >= m).length as 0 | 1 | 2 | 3;
+  const pactText = (w: WorldState, s: SocietyId): string => {
+    const p = bond(w, w.player, s);
+    return !p ? "" : p.kind === "ally" ? t("diplo.allied") : t("diplo.truceLeft", { n: p.until! - w.turn });
+  };
+  /** Titre de fin : l'objectif atteint, la disparition, ou le verdict de 2026. */
+  const verdict = (w: WorldState): string => {
+    const n = regionsOf(w, w.player).length;
+    if (w.status === "won") return t(n >= map().goal ? "world.wonTitle" : "world.wonTime");
+    return t(n === 0 ? "world.lostTitle" : "world.lostTime");
+  };
+  /** Ce que les unités et les alliés changent au simple compte des troupes, dès qu'ils y changent quelque chose. */
+  function forceChips(w: WorldState, attacker: SocietyId, target: RegionId, n: number): void {
+    const f = forcesOf(w, attacker, target, n);
+    const defender = w.owner[target];
+    const [with_, against] = [supportOf(w, attacker, target, defender), defender === null ? 0 : supportOf(w, defender, target, attacker)];
+    const [ours, theirs] = attacker === w.player ? [with_, against] : [against, with_];
+    const [a, b] = [Math.round(f.attack), Math.round(f.defense)];
+    if (a !== n || b !== w.troops[target]) $("wp-chips").append(chip(t("world.forces", attacker === w.player ? { a, b } : { a: b, b: a })));
+    if (ours > 0) $("wp-chips").append(chip(t("world.allied", { n: ours }), "good"));
+    if (theirs > 0) $("wp-chips").append(chip(t("world.alliedFoe", { n: theirs }), "alert"));
   }
 
   /** Fiche d'un ordre : d'où partent les troupes, combien, et ce que ça donnera. */
@@ -325,7 +399,7 @@ export function createWorldScreen(host: WorldHost) {
     }
     const p = Math.round(chanceOf(w, w.player, o.to, sent) * 100);
     $("wp-chips").append(chip(t("world.odds", { n: p }), p < 50 ? "alert" : p >= 75 ? "good" : ""), chip(t("world.defenders", { n: w.troops[o.to] })));
-    if (powerOf(w, w.owner[o.to]) > 1) $("wp-chips").append(chip(t("world.power", { n: Math.round(powerOf(w, w.owner[o.to]) * 100) })));
+    forceChips(w, w.player, o.to, sent);
     main.textContent = t("world.play");
     second.disabled = sent < 1;
     label(second, t("world.resolve"), percent(p));
@@ -342,6 +416,10 @@ export function createWorldScreen(host: WorldHost) {
   function prepare(from: readonly RegionId[], to: RegionId): boolean {
     const w = world!;
     const own = w.owner[to] === w.player;
+    if (bound(w, w.player, w.owner[to])) {
+      toast(t("world.pact"));
+      return false;
+    }
     const able = from.filter((id) => id !== to && (own ? canMarch(w, id, to) : REGIONS[id].neighbors.includes(to)));
     if (!able.length) {
       toast(t(own ? "world.noPath" : targetsOf(w, w.player).includes(to) ? "world.closer" : "world.far"));
@@ -365,7 +443,7 @@ export function createWorldScreen(host: WorldHost) {
     const from = givers();
     for (const [id, n] of split(w, from, sent)) {
       const route = routeOf(w, id, o.to);
-      if (march(w, id, o.to, n)) pulses.push({ route, tone: toneOf(w, w.player), start: now });
+      if (march(w, id, o.to, n)) pulses.push({ route, tone: toneOf(w, w.player), rank: loreOf(w, w.player).foot, start: now });
     }
     if (each) for (const id of from) setFlow(w, id, o.to);
     sfx("send");
@@ -378,7 +456,7 @@ export function createWorldScreen(host: WorldHost) {
 
   function pulse(events: readonly (WorldEvent | null)[]): void {
     const w = world!;
-    for (const e of events) if (e) pulses.push({ route: [e.from, e.target], won: e.won, tone: toneOf(w, e.attacker), start: now });
+    for (const e of events) if (e) pulses.push({ route: [e.from, e.target], won: e.won, tone: toneOf(w, e.attacker), rank: loreOf(w, e.attacker).foot, start: now });
   }
 
   function report(e: WorldEvent | null, defending: boolean): void {
@@ -430,7 +508,17 @@ export function createWorldScreen(host: WorldHost) {
         done: (r) => comeBack(r, t(r.won ? "end.regionHeld" : "end.regionLost"), () => report(settleRaid(w, r.won), true)),
       });
     }
+    if (w.offers.length) {
+      const o = w.offers[0];
+      answer(w, play);
+      if (play) toast(t(`diplo.signed.${o.kind}`, { who: societyName(o.from) }));
+      if (play) sfx("star", 1);
+      else sfx("click");
+      save();
+      return refresh();
+    }
     if (!order) {
+      if (!play && selected && w.owner[selected] !== w.player) return openDiplo();
       if (!selected) {
         if (play) return;
         w.reserves = !w.reserves; // les réserves de l'arrière montent d'elles-mêmes au front
@@ -470,7 +558,7 @@ export function createWorldScreen(host: WorldHost) {
     sfx(won ? "win" : "lose");
     host.result({
       won,
-      title: t(won ? "world.wonTitle" : "world.lostTitle"),
+      title: verdict(w),
       stats: [
         { label: t("end.time"), value: t("end.years", { n: w.year - START_YEAR }) },
         { label: t("end.land"), value: `${regionsOf(w, w.player).length}/${map().regions.length}` },
@@ -481,10 +569,10 @@ export function createWorldScreen(host: WorldHost) {
 
   function nextTurn(): void {
     const w = world;
-    if (!w || picking || w.raids.length) return;
+    if (!w || picking || w.raids.length || w.offers.length) return;
     const r = endTurn(w);
     sfx("turn");
-    for (const m of r.moves) pulses.push({ route: routeOf(w, m.from, m.to), tone: toneOf(w, w.player), start: now });
+    for (const m of r.moves) pulses.push({ route: routeOf(w, m.from, m.to), tone: toneOf(w, w.player), rank: loreOf(w, w.player).foot, start: now });
     pulse(r.events);
     grown = { list: r.grown, start: now + 0.3 };
     if (w.raids.length) {
@@ -496,14 +584,29 @@ export function createWorldScreen(host: WorldHost) {
     if (w.raids.length) lookAt(w.raids[0].target);
     refresh();
     checkEnd();
+    if (r.age && w.status === "playing") {
+      sfx("star", 2);
+      openLore(r.age);
+    }
   }
 
   /* ---------- savoirs ---------- */
 
+  /** Ouvre l'armée et les savoirs ; `news` est l'âge qui vient de commencer. */
+  function openLore(news: number | null): void {
+    $("lore-title").textContent = news ? ageName(news) : t("world.lore");
+    $("lore-news").hidden = news === null;
+    $("lore-news").textContent = t("world.ageNews");
+    renderLore();
+    $("lore").hidden = false;
+  }
+
   function renderLore(): void {
     const w = world!;
     const l = loreOf(w, w.player);
-    $("lore-points").textContent = `${t("world.lorePoints", { n: l.points })} · ${t("world.loreGain", { n: loreGain(w, w.player) })}`;
+    const age = ageAt(w.year);
+    const next = AGES[age] === undefined ? ageName(age) : t("world.ageIn", { name: ageName(age + 1), n: turnsBetween(w.year, AGES[age]) });
+    $("lore-points").textContent = `${t("world.lorePoints", { n: l.points })} · ${t("world.loreGain", { n: loreGain(w, w.player) })} · ${next}`;
     $("lore-note").textContent = `${theatre === "monde" ? `${t("world.continent", { n: CONTINENT_LORE })} ` : ""}${t("world.loreNote")}`;
     // sur la carte du monde, un continent entier rapporte du savoir : on montre où on en est
     const whole = continentsOf(w, w.player);
@@ -515,9 +618,9 @@ export function createWorldScreen(host: WorldHost) {
     $("lore-list").replaceChildren(
       ...LORES.map((id) => {
         const b = el("button", "btn btn-gold");
-        const maxed = l[id] >= LORE_MAX;
-        if (maxed) b.textContent = t("common.max");
-        else b.append(icon("hammer", 2), String(loreCost(l[id])));
+        if (l[id] >= LORE_MAX) b.textContent = t("common.max");
+        else if (l[id] >= loreCap(w, id)) b.textContent = t("world.nextAge");
+        else b.append(icon("scroll", 2), String(loreCost(l[id], id)));
         b.disabled = !canLearn(w, w.player, id);
         b.addEventListener("click", () => {
           if (!learn(w, w.player, id)) return;
@@ -527,9 +630,74 @@ export function createWorldScreen(host: WorldHost) {
           renderLore();
           render();
         });
-        return el("li", "", icon(LORE_ICONS[id], 3), el("div", "mtext", t(`lore.${id}`), el("small", "", t(`lore.${id}.desc`)), pips(l[id], LORE_MAX)), b);
+        if (!isLine(id)) return el("li", "", el("span", "pic", icon(CRAFT_ICONS[id], 3)), el("div", "mtext", t(`lore.${id}`), el("small", "", t(`lore.${id}.desc`)), pips(l[id], LORE_MAX)), b);
+        const text = el("div", "mtext", t(unitKey(id, l[id])), el("small", "", l[id] > 1 ? `${t(`lore.${id}`)} · ${effectOf(id, l[id])}` : t(`lore.${id}`)));
+        if (l[id] < LORE_MAX) text.append(el("small", "", `${t("world.nextUnit", { name: t(unitKey(id, l[id] + 1)) })}, ${effectOf(id, l[id] + 1)}`));
+        text.append(pips(l[id], LORE_MAX));
+        return el("li", "", el("span", "pic", PORTRAITS[id](l[id])), text, b);
       }),
     );
+  }
+
+  /* ---------- peuples et accords ---------- */
+
+  function renderDiplo(): void {
+    const w = world!;
+    // on ne parle qu'aux peuples dont les terres touchent les siennes, ou avec qui on a déjà un accord
+    const known = w.rivals.filter((s) => regionsOf(w, s).length > 0 && (touching(w, s, w.player) || bond(w, w.player, s)));
+    $("diplo-head").textContent = known.length ? t("diplo.head", { n: pactsOf(w).length, max: MAX_PACTS }) : t("diplo.none");
+    const done = (text?: string): void => {
+      if (text) toast(text);
+      save();
+      renderDiplo();
+      refresh();
+    };
+    const points = loreOf(w, w.player).points;
+    $("diplo-list").replaceChildren(
+      ...known.sort((a, b) => regionsOf(w, b).length - regionsOf(w, a).length).map((s) => {
+        const who = societyName(s);
+        const p = bond(w, w.player, s);
+        const kind: PactKind = p ? "ally" : "truce";
+        const why = p?.kind === "ally" ? null : refusalOf(w, s, kind);
+        const dot = el("i", "dot");
+        dot.style.background = toneOf(w, s).fill;
+        const facts = [t("world.lands", { n: regionsOf(w, s).length }), t(`diplo.mood.${moodRank(w, s)}`), pactText(w, s)].filter(Boolean).join(" · ");
+        const text = el("div", "mtext", who, el("small", "", facts));
+        if (why) text.append(el("small", "why", why === "cold" ? t(`diplo.why.cold.${kind}`) : t(`diplo.why.${why}`, { n: MAX_PACTS })));
+        const row = el("div", "row");
+        const add = (cls: string, label_: string, on: boolean, run: () => void): void => {
+          const b = el("button", `btn ${cls}`, label_);
+          b.disabled = !on || !canTalk(w);
+          b.addEventListener("click", run);
+          row.append(b);
+        };
+        if (p?.kind !== "ally")
+          add("btn-green", t(`diplo.${kind}`), why === null, () => {
+            if (!propose(w, s, kind)) return;
+            sfx("star", 1);
+            buzz(15);
+            done(t(`diplo.signed.${kind}`, { who }));
+          });
+        add("btn-gold", t("diplo.gift", { n: GIFT }), points >= GIFT, () => {
+          if (!gift(w, s)) return;
+          sfx("coin");
+          done();
+        });
+        if (p && (p.until === undefined || p.until > w.turn + 1))
+          add("btn-blue", t("diplo.break"), true, async () => {
+            if (!(await ask(t("diplo.breakAsk", { who }), t("diplo.break")))) return;
+            if (breakPact(w, s)) sfx("lost");
+            done();
+          });
+        return el("li", "", dot, text, row);
+      }),
+    );
+  }
+  function openDiplo(): void {
+    if (!world || picking) return;
+    sfx("click");
+    renderDiplo();
+    $("diplo").hidden = false;
   }
 
   /* ---------- branchements ---------- */
@@ -558,9 +726,10 @@ export function createWorldScreen(host: WorldHost) {
   $("world-lore").addEventListener("click", () => {
     if (!world || picking) return;
     sfx("click");
-    renderLore();
-    $("lore").hidden = false;
+    openLore(null);
   });
+  $("world-people").addEventListener("click", openDiplo);
+  $("diplo-ok").addEventListener("click", () => ($("diplo").hidden = true));
   $("lore-ok").addEventListener("click", () => ($("lore").hidden = true));
   $("w-continue").addEventListener("click", () => open(false));
   $("w-new").addEventListener("click", async () => {
@@ -587,13 +756,13 @@ export function createWorldScreen(host: WorldHost) {
     const w = world;
     if (id) sfx("click");
     if (picking) pick = id;
-    else if (live() && w && !w.raids.length) {
+    else if (live() && w && !w.raids.length && !w.offers.length) {
       const from = aim;
       order = aim = null;
       selected = id;
       if (id && from && id !== from) {
         if (prepare([from], id)) selected = null;
-      } else if (id && w.owner[id] !== w.player) {
+      } else if (id && w.owner[id] !== w.player && !bound(w, w.player, w.owner[id])) {
         // toucher une cible suffit : toutes les régions voisines qui ont des troupes proposent les leurs
         const near = sourcesFor(w, w.player, id);
         if (near.length) prepare(near, id);
@@ -684,7 +853,7 @@ export function createWorldScreen(host: WorldHost) {
       const w = preview ? world : picking ? null : world;
       const playing = !preview && live() && w !== null;
       if (playing) drift(dt);
-      const free = playing && !w.raids.length;
+      const free = playing && !w.raids.length && !w.offers.length;
       const plan = free ? draft() : null;
       const targets = free && !plan ? targetsOf(w, w.player).filter((id) => muster(w, sourcesFor(w, w.player, id)) > 0) : [];
       drawWorld(ctx, preview ? base : viewOf(), map(), w, {
@@ -704,7 +873,7 @@ export function createWorldScreen(host: WorldHost) {
       if (fingers.size === 1) {
         gesture = { moved: false, spread: 0, zoom: scaleNow(), x: e.clientX, y: e.clientY };
         const w = world;
-        const id = live() && w && !w.raids.length && e.button === 0 ? regionUnder(e.clientX, e.clientY) : null;
+        const id = live() && w && !w.raids.length && !w.offers.length && e.button === 0 ? regionUnder(e.clientX, e.clientY) : null;
         trail = id && w!.owner[id] === w!.player && spareOf(w!, id) > 0 ? [id] : null;
       } else if (fingers.size === 2) {
         trail = null;

@@ -15,9 +15,11 @@ export function noise2(x: number, y: number, seed = 0, period = 0): number {
   const yi = Math.floor(y);
   const fx = smooth(x - xi);
   const fy = smooth(y - yi);
-  const at = (i: number, j: number): number =>
-    period ? hash2(((i % period) + period) % period, ((j % period) + period) % period, seed) : hash2(i, j, seed);
-  const a = at(xi, yi) + (at(xi + 1, yi) - at(xi, yi)) * fx;
-  const b = at(xi, yi + 1) + (at(xi + 1, yi + 1) - at(xi, yi + 1)) * fx;
+  const wrap = (i: number): number => (period ? ((i % period) + period) % period : i);
+  const [x0, x1, y0, y1] = [wrap(xi), wrap(xi + 1), wrap(yi), wrap(yi + 1)];
+  const p = hash2(x0, y0, seed);
+  const q = hash2(x0, y1, seed);
+  const a = p + (hash2(x1, y0, seed) - p) * fx;
+  const b = q + (hash2(x1, y1, seed) - q) * fx;
   return a + (b - a) * fy;
 }

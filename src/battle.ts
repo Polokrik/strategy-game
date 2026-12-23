@@ -12,7 +12,7 @@ import { type AutoMark, type MarchLine, type Preview, type View, drawBattle, dra
 import { buzz } from "./settings";
 import { store } from "./store";
 import { GOLD, OWNER } from "./theme";
-import { $, ask, btn, fmtTime, segmented, toast } from "./ui";
+import { $, ask, btn, el, fmtTime, segmented, toast } from "./ui";
 
 /**
  * L'écran de bataille : il fait tourner le moteur, lit les gestes, déclenche sons et effets, et rend l'issue à celui qui
@@ -62,6 +62,8 @@ const OUTRO_SECONDS = 1.35;
 const COMBO_SECONDS = 5;
 const KEY_AUTO = "conquete.auto";
 const KEY_SPEED = "conquete.vitesse";
+/** Pauses stratégiques par bataille. Une pause où l'on ne trace rien ne compte pas : regarder, répondre au téléphone ou se retirer reste libre. */
+export const MAX_PLANS = 3;
 const KEY_PLAN = "conquete.plan"; // le joueur a déjà tracé un chemin
 
 interface Drag {
@@ -88,6 +90,10 @@ export function createBattle(host: BattleHost) {
   /** outil du plan : un assaut part une fois, un flux recommence */
   let looping = false;
   let learned = store(KEY_PLAN) === "1";
+  let plansLeft = MAX_PLANS;
+  /** la pause en cours est déjà décomptée */
+  let planning = false;
+  const canPlan = (): boolean => planning || plansLeft > 0;
   let intro = 0;
   let outro: { left: number; won: boolean } | null = null;
   let acc = 0;
@@ -109,6 +115,8 @@ export function createBattle(host: BattleHost) {
     marches.length = 0;
     march = makeMarches(PLAYER, marches);
     looping = false;
+    plansLeft = MAX_PLANS;
+    planning = false;
     columns.clear();
     drags.clear();
     fx.clear();
@@ -128,6 +136,7 @@ export function createBattle(host: BattleHost) {
     if (r.def.notion) intro = Infinity;
     renderDock();
     renderSpeed();
+    renderPause();
     $("dock").hidden = !r.def.auto;
     btn("pause-btn").classList.toggle("news", !learned && !r.def.guide);
     host.enter();
@@ -139,13 +148,13 @@ export function createBattle(host: BattleHost) {
     if (on && (!state || outro)) return;
     const was = paused;
     paused = on;
+    planning = false;
     drags.clear();
     $("plan").hidden = !on;
     if (state && req) {
       $("dock").hidden = !req.def.auto || (on && !host.isWide());
       $("speed").hidden = on;
-      $("pause-btn").replaceChildren(on ? icon("play", 2) : Object.assign(document.createElement("i"), { className: "ico-pause" }));
-      btn("pause-btn").setAttribute("aria-label", t(on ? "pause.resume" : "game.pause"));
+      renderPause();
       if (on) renderPlan();
       else if (was) {
         syncMarches(state, marches, PLAYER);
@@ -155,13 +164,25 @@ export function createBattle(host: BattleHost) {
     if (was !== on && state) host.layout();
   }
 
+  /** Le bouton de pause porte le nombre de plans qu'il reste. */
+  function renderPause(): void {
+    const b = btn("pause-btn");
+    if (paused) b.replaceChildren(icon("play", 2));
+    else b.replaceChildren(el("i", "ico-pause"), el("small", "", String(plansLeft)));
+    b.setAttribute("aria-label", paused ? t("pause.resume") : `${t("game.pause")} · ${t("plan.left", { n: plansLeft })}`);
+  }
+
   function renderPlan(): void {
+    const free = canPlan();
+    $("plan-title").textContent = free ? t("plan.title") : t("pause.title");
+    $("plan-left").textContent = t("plan.left", { n: plansLeft });
+    $("plan-tools").hidden = !free;
     segmented($("plan-tools"), [t("plan.once"), t("plan.loop")], looping ? 1 : 0, (i) => {
       looping = i === 1;
       sfx("click");
       renderPlan();
     });
-    $("plan-note").textContent = t(looping ? "plan.loopNote" : "plan.onceNote", { n: MAX_FLOWS });
+    $("plan-note").textContent = t(!free ? "plan.none" : looping ? "plan.loopNote" : "plan.onceNote", { n: free ? MAX_FLOWS : MAX_PLANS });
     btn("plan-clear").disabled = marches.length === 0;
     $("plan-resume").textContent = t(marches.some((m) => !m.loop) ? "plan.launch" : "pause.resume");
     $("pause-quit").textContent = t(req?.retreat ? "pause.retreat" : "pause.quit");
@@ -176,6 +197,10 @@ export function createBattle(host: BattleHost) {
     if (old >= 0) marches.splice(old, 1);
     marches.push({ nodes, loop: looping, wait: 0 });
     tally.plans++;
+    if (!planning) {
+      planning = true;
+      plansLeft--;
+    }
     if (!learned) {
       learned = true;
       store(KEY_PLAN, "1");
@@ -382,7 +407,7 @@ export function createBattle(host: BattleHost) {
   /** Le geste de la leçon, rejoué en boucle par une main tant que le joueur ne l'a pas fait lui-même. */
   function guideDrag(s: GameState, now: number): { drag: Drag; pressed: boolean } | null {
     // pendant sa première pause, la main montre un chemin qui ramasse ; sinon, le geste de la leçon
-    const kind = paused ? (learned ? undefined : "sweep") : req?.def.guide;
+    const kind = paused ? (learned || !canPlan() ? undefined : "sweep") : req?.def.guide;
     if (!kind || intro > 0 || outro || drags.size > 0 || (!paused && (kind === "drag" ? tally.orders.length > 0 : tally.swept))) return null;
     const mine = s.bases.filter((b) => b.owner === PLAYER);
     // le geste à plusieurs ne se montre que quand il y a plusieurs territoires à balayer
@@ -499,6 +524,11 @@ export function createBattle(host: BattleHost) {
     if (!state || outro) return;
     const b = nearest(state, x, y, TOUCH_RANGE);
     if (b?.owner !== PLAYER) return;
+    if (paused && !canPlan()) {
+      // plus de plan : on peut encore effacer un flux, pas en tracer
+      if (!dropMarch(b.id)) toast(t("plan.used"));
+      return;
+    }
     drags.set(id, { sources: [b.id], x, y });
     sfx("gather", 0);
   }

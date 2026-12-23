@@ -30,7 +30,8 @@
       </div>
     </div>
     <section id="plan" class="sheet frame" hidden>
-      <h2 data-i18n="plan.title"></h2>
+      <p class="head"><span id="plan-left"></span></p>
+      <h2 id="plan-title"></h2>
       <div id="plan-tools" class="seg" role="group" data-i18n-label="plan.tools"></div>
       <p class="note" id="plan-note"></p>
       <div class="row">
@@ -81,7 +82,8 @@
       <span class="pill" id="world-when"></span>
       <span class="pill" id="world-troops"></span>
       <span class="pill" id="world-land"></span>
-      <button class="pill" id="world-lore" data-i18n-label="world.lore"><i data-icon="hammer"></i><span id="lore-n"></span></button>
+      <button class="pill" id="world-people" data-i18n-label="diplo.title"><i data-icon="council"></i><span id="people-n"></span></button>
+      <button class="pill" id="world-lore" data-i18n-label="world.lore"><i data-icon="helmet"></i><span id="lore-n"></span></button>
       <span class="zoom">
         <button id="world-minus" class="square" data-i18n-label="world.zoomOut">−</button>
         <button id="world-plus" class="square" data-i18n-label="world.zoomIn">+</button>
@@ -189,14 +191,26 @@
     </div>
     <div id="lore" class="modal" hidden>
       <div class="box">
-        <div class="ribbon"><span data-i18n="world.lore"></span></div>
+        <div class="ribbon"><span id="lore-title"></span></div>
         <div class="panel">
           <p class="eyebrow" id="lore-points"></p>
+          <p class="note" id="lore-news" hidden></p>
           <ul id="lore-list" class="list"></ul>
           <div class="chips" id="lore-lands"></div>
           <p class="tiny" id="lore-note"></p>
         </div>
         <button id="lore-ok" class="btn btn-green" data-i18n="common.close"></button>
+      </div>
+    </div>
+    <div id="diplo" class="modal" hidden>
+      <div class="box">
+        <div class="ribbon"><span data-i18n="diplo.title"></span></div>
+        <div class="panel">
+          <p class="eyebrow" id="diplo-head"></p>
+          <ul id="diplo-list" class="list"></ul>
+          <p class="tiny" id="diplo-note" data-i18n="diplo.note"></p>
+        </div>
+        <button id="diplo-ok" class="btn btn-green" data-i18n="common.close"></button>
       </div>
     </div>
     <div id="army" class="modal" hidden>

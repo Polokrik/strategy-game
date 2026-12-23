@@ -248,6 +248,84 @@ export const cannon = (tone: Tone): Sprite =>
     p.art(["...........MMMM.", "........MMMmmmMM", ".....MMMmmmmmMM.", "...MMmmmmmmMM...", "..MmmmmMMMM.....", "..ddddddddddd...", "..kKKk..kKKk....", "..KggK..KggK....", "..kKKk..kKKk...."], troopPalette(tone)),
   );
 
+/* ---------- campagne Monde : trois lignées, six rangs (un par âge) ---------- */
+
+/** Coiffes, posées au-dessus du visage : cheveux, casque, heaume, chapeau, shako, casque rond. */
+const HATS: readonly (readonly string[])[] = [
+  ["", "", "...kkkkk", "..kkKkkkk", "..gggggg"],
+  ["", "....hhhh", "...hllhhh", "..hllhhhhh", "..HHHHHHHH"],
+  ["....lll", "...lmmmm", "...mwmmmM", "..mwmmmmmM", "..MMMMMMMM"],
+  ["......ww", "...KKKKlw", "...KkKKK", "...dddddd", ".KKKKKKKKKK"],
+  ["....gg", "...hhhhhh", "...hlhhhh", "...hhgghh", "..HHHHHHHH"],
+  ["", "....VVVV", "...VvVVVV", "..VvVVVVVV", "..dddddddd"],
+];
+const LEGS: readonly string[] = ["...dd..dd", "....dddd", "..dd....dd"];
+/** Armes tenues à droite, en rectangles [x, y, largeur, hauteur, couleur] ; la main est en (9, 9). */
+const ARMS: readonly (readonly (readonly [number, number, number, number, string])[])[] = [
+  [[10, 2, 1, 10, "k"], [10, 0, 1, 3, "m"]],
+  [[10, 4, 1, 5, "m"], [9, 9, 3, 1, "g"], [0, 8, 3, 3, "l"], [1, 9, 1, 1, "w"]],
+  [[10, 2, 1, 7, "m"], [11, 2, 1, 6, "M"], [9, 9, 4, 1, "g"], [0, 7, 3, 4, "m"], [1, 8, 1, 2, "h"]],
+  [[8, 10, 2, 1, "K"], [9, 9, 1, 1, "K"], [10, 7, 1, 2, "k"], [11, 5, 1, 2, "k"], [12, 3, 1, 2, "M"]],
+  [[10, 6, 1, 6, "k"], [10, 3, 1, 3, "M"], [10, 0, 1, 3, "w"]],
+  [[6, 9, 3, 2, "K"], [9, 9, 4, 1, "M"], [10, 10, 1, 1, "K"]],
+];
+const rankOf = (n: number): number => Math.min(6, Math.max(1, Math.round(n))) - 1;
+const agePalette = (t: Tone): Record<string, string> => ({ ...troopPalette(t), v: "#8fa36a", V: "#647548" });
+
+/** Fantassin d'un rang donné ; avec `bow`, l'archer du premier âge. */
+export const footman = (tone: Tone, frame: number, rank: number, bow = false): Sprite => {
+  const f = [0, 1, 2, 1][frame % 4];
+  const k = rankOf(rank);
+  return make(`fo${k}${f}${bow ? "b" : ""}|${tone.fill}`, 13, 12, (p) => {
+    const pal = agePalette(tone);
+    p.art(HATS[k], pal);
+    p.art(k === 2 ? ["...MeMMeM", "...mmmmmm"] : ["...sesses", "...ssssss"], pal, 0, 5);
+    p.art(["....bbbb", "...bBbbbd", "..sbBbbbds", "...bbbbbd"], k === 2 ? { ...pal, B: pal.w, b: pal.m, s: pal.M } : pal, 0, 7);
+    p.art([LEGS[f]], pal, 0, 11);
+    if (bow) p.art([".kk..", "..wk.", "..w.k", "mkwkk", "..w.k", "..wk.", ".kk.."], pal, 8, 4);
+    else for (const [x, y, w, h, c] of ARMS[k]) p.r(x, y, w, h, pal[c]);
+  });
+};
+
+const STEED: readonly (readonly string[])[] = HORSE.map((rows) => rows.slice(7));
+/** Unité montée d'un rang donné : du cheval nu aux blindés. */
+export const mount = (tone: Tone, frame: number, rank: number): Sprite => {
+  const f = frame % 2;
+  const k = rankOf(rank);
+  if (k === 5)
+    return make(`mo5${f}|${tone.fill}`, 19, 12, (p) => {
+      const pal = agePalette(tone);
+      p.art(["....bbbbbb", "...bBBBbbbd", "...bbwbbbbdMMMMMMMM", "...dbbbbbbd", "..VVVVVVVVVVVVVV", ".VvvvvvvvvvvvvvVV", ".VVVVVVVVVVVVVVVV", "KKKKKKKKKKKKKKKKKK", f ? "KgKKgKKgKKgKKgKKKK" : "KKgKKgKKgKKgKKgKKK", ".KKKKKKKKKKKKKKKK"], pal, 0, 1);
+    });
+  return make(`mo${k}${f}|${tone.fill}`, 17, 17, (p) => {
+    const pal = agePalette(tone);
+    // cheval : bai, puis bardé aux couleurs du camp quand la cavalerie devient lourde
+    p.art(["............nn", "...........nnnn", "..........nnNnen"], pal, 0, 7);
+    p.art(STEED[f], k === 2 ? { ...pal, n: pal.b, N: pal.d } : pal, 0, 10);
+    p.art(HATS[k].slice(k === 0 ? 1 : 0), pal, 1, k === 0 ? 1 : 0);
+    p.art(k === 2 ? ["....MeMM", "....mmmm"] : ["....sesse", "....sssss"], pal, 1, 5);
+    p.art(["...bBbbbd", "...bBbbbd", "....bbbb"], k === 2 ? { ...pal, b: pal.m, B: pal.w, d: pal.M } : pal, 1, 7);
+    if (k === 1 || k === 2) p.r(13, 0, 1, 8, pal.k).r(13, 0, 1, 2, pal.m).r(14, 1, 3, 2, pal.l); // lance à fanion
+    if (k >= 3) p.p(11, 6, pal.g).r(12, 3, 1, 3, pal.m).r(13, 1, 1, 2, pal.m); // sabre levé
+  });
+};
+
+const ENGINES: readonly (readonly string[])[] = [
+  [],
+  ["..............kk", ".............kMM", "...........kk.MM", ".........kk.....", ".......kkk......", ".....kkK.K......", "...kkK...K......", "..kkkkkkkkkkkk..", "..KKKKKKKKKKKK..", "..kKKk....kKKk..", "..KggK....KggK..", "..kKKk....kKKk.."],
+  ["............kk....", "..........kk.w....", "........kk...w....", "......kkk....w....", "....kkKKK...MMM...", "..kkMMK.K...MMM...", "..MMMMK.K.........", "..MMMK...K........", "....KK...KK.......", "...kKkkkkkKk......", "..kkkkkkkkkkkk....", "..KggK....KggK...."],
+  ["............MMM.", ".........MMMmmeM", "......MMMgmmmeeM", "...MMMmmmgmmmeeM", "..MmmmwwmgmmmeM.", "..MmmmmmmgmmMM..", "..MMmmmmMMMM....", ".kkkMMMMkkkkk...", ".KkkkkkkkkkkkK..", ".KKK......KKK..."],
+  ["...........MMMM.", "........MMMmmmMM", ".....MMMmmmmmMM.", "...MMmmmmmmMM...", "..MmmmmMMMM.....", "..ddddddddddd...", "..kKKk..kKKk....", "..KggK..KggK....", "..kKKk..kKKk...."],
+  ["...............MM", ".............MMvM", "...........MMvVM.", ".........MMvVM...", "....VVVMMvVM.....", "...VvvvVVMM......", "...VvvvvvV.......", "...VVVVVVVVV.....", "VVVVMKKKMVVV.....", "....KMggMK.......", "....MKKKKM......."],
+];
+/** Arme de tir ou de siège d'un rang donné, en tête de colonne. */
+export const engine = (tone: Tone, frame: number, rank: number): Sprite => {
+  const k = rankOf(rank);
+  if (k === 0) return footman(tone, frame, 1, true);
+  const rows = ENGINES[k];
+  return make(`en${k}|${tone.fill}`, Math.max(...rows.map((r) => r.length)), rows.length, (p) => p.art(rows, agePalette(tone)));
+};
+
 /** Bannière du porte-étendard, en tête de chaque colonne. */
 export const banner = (tone: Tone, frame: number): Sprite => {
   const c = coatOf(tone);

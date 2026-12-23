@@ -33,21 +33,22 @@ const SEAM = 3;
 /** Referme les interstices : un pixel de mer pris entre deux terres toutes proches appartient à la plus proche. */
 export function sew(label: Int16Array, W: number, H: number): void {
   const from = label.slice();
-  const land = (x: number, y: number, dx: number, dy: number): { id: number; d: number } | null => {
-    for (let d = 1; d <= SEAM; d++) {
-      const [nx, ny] = [x + dx * d, y + dy * d];
-      if (nx < 0 || ny < 0 || nx >= W || ny >= H) return null;
-      if (from[ny * W + nx] !== NONE) return { id: from[ny * W + nx], d };
-    }
-    return null;
+  /** distance à la première terre dans une direction (`step` pixels par pas, `room` pas avant le bord), 0 s'il n'y en a pas */
+  const land = (i: number, step: number, room: number): number => {
+    for (let d = 1; d <= SEAM && d <= room; d++) if (from[i + step * d] !== NONE) return d;
+    return 0;
   };
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
-      if (from[y * W + x] !== NONE) continue;
-      for (const [dx, dy] of [[1, 0], [0, 1]]) {
-        const [a, b] = [land(x, y, dx, dy), land(x, y, -dx, -dy)];
-        if (!a || !b || a.d + b.d > SEAM + 1) continue;
-        label[y * W + x] = a.d < b.d ? a.id : b.id;
+      const i = y * W + x;
+      if (from[i] !== NONE) continue;
+      for (let axis = 0; axis < 2; axis++) {
+        const step = axis === 0 ? 1 : W;
+        const a = land(i, step, axis === 0 ? W - 1 - x : H - 1 - y);
+        if (a === 0) continue;
+        const b = land(i, -step, axis === 0 ? x : y);
+        if (b === 0 || a + b > SEAM + 1) continue;
+        label[i] = a < b ? from[i + step * a] : from[i - step * b];
         break;
       }
     }
@@ -157,7 +158,14 @@ export class Terrain {
     const { W, H, res, pad } = this;
     const flat = new Int16Array(W * H).fill(NONE);
     this.plots.forEach((rings, id) => {
-      for (let y = 0; y < H; y++) {
+      let [top, bottom] = [Infinity, -Infinity];
+      for (const ring of rings)
+        for (const [, y] of ring) {
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y);
+        }
+      const last = Math.min(H - 1, Math.ceil((bottom + pad) * res));
+      for (let y = Math.max(0, Math.floor((top + pad) * res) - 1); y <= last; y++) {
         const wy = (y + 0.5) / res - pad;
         const xs: number[] = [];
         for (const ring of rings)
@@ -289,6 +297,7 @@ export class Terrain {
         for (let x = 0; x < W; x++) {
           const d = dist[y * W + x];
           if (d === 0 || d > ring) continue;
+          if (d !== 1 && d !== ring) continue;
           const n = noise2(x / 5, y / 5, this.seed + 77 + f * 3);
           let a = 0;
           if (d === 1) a = n > 0.24 ? 235 : 110;
@@ -338,6 +347,19 @@ export class Terrain {
 
   /* ---------- peinture ---------- */
 
+  /** Herbe tramée en pleine parcelle, avec ses touffes : deux brins par case tirée au sort. */
+  private grass(x: number, y: number, id: number, g: Ground): Rgb {
+    const cx = x >> 3;
+    const cy = y >> 2;
+    if (hash2(cx, cy, this.seed + 5) > 0.72) {
+      const dx = (x & 7) - Math.floor(hash2(cx, cy, this.seed + 6) * 5) - 1;
+      const dy = (y & 3) - 1;
+      if ((dy === 1 && (dx === 0 || dx === 1)) || (dy === 0 && (dx === -1 || dx === 2))) return g.tuft;
+    }
+    const n = noise2(x / 11, y / 8, this.seed + id * 17) + (hash2(x, y, this.seed) - 0.5) * 0.14;
+    return n < 0.34 ? g.lo : n > 0.7 ? g.hi : g.base;
+  }
+
   private paintPlot(id: number, tones: readonly Tone[]): void {
     const { W, label } = this;
     const b = this.boxes[id];
@@ -350,7 +372,17 @@ export class Terrain {
     };
     for (let y = b.y0; y <= b.y1; y++)
       for (let x = b.x0; x <= b.x1; x++) {
-        if (label[y * W + x] !== id) continue;
+        const i = y * W + x;
+        if (label[i] !== id) continue;
+        // la plupart des pixels sont en pleine parcelle : on le voit sans comparer les camps
+        const inner =
+          x > 1 && y > 1 && x < W - 2 && y < this.H - 2 &&
+          label[i - 1] === id && label[i + 1] === id && label[i - W] === id && label[i + W] === id &&
+          label[i - 2] === id && label[i + 2] === id && label[i - 2 * W] === id && label[i + 2 * W] === id;
+        if (inner) {
+          this.put(x, y, this.grass(x, y, id, g));
+          continue;
+        }
         const up = rel(x, y - 1);
         const down = rel(x, y + 1);
         const left = rel(x - 1, y);
@@ -361,19 +393,7 @@ export class Terrain {
         else if (near === 3) c = up === 3 || left === 3 || right === 3 ? g.edge : g.hi; // la crête de la falaise accroche la lumière
         else if (near === 1) c = left === 1 || up === 1 ? g.tuft : g.lo;
         else if (Math.max(rel(x, y - 2), rel(x, y + 2), rel(x - 2, y), rel(x + 2, y)) >= 2) c = g.band;
-        else {
-          const n = noise2(x / 11, y / 8, this.seed + id * 17) + (hash2(x, y, this.seed) - 0.5) * 0.14;
-          c = n < 0.34 ? g.lo : n > 0.7 ? g.hi : g.base;
-          // touffes d'herbe : deux brins par case tirée au sort
-          const cx = x >> 3;
-          const cy = y >> 2;
-          if (hash2(cx, cy, this.seed + 5) > 0.72) {
-            const ox = Math.floor(hash2(cx, cy, this.seed + 6) * 5) + 1;
-            const dx = (x & 7) - ox;
-            const dy = (y & 3) - 1;
-            if ((dy === 1 && (dx === 0 || dx === 1)) || (dy === 0 && (dx === -1 || dx === 2))) c = g.tuft;
-          }
-        }
+        else c = this.grass(x, y, id, g);
         this.put(x, y, c);
       }
   }

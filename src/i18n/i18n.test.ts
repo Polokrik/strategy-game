@@ -10,7 +10,7 @@ import { detectLang, setLang, t, tight } from "./index";
 afterEach(() => setLang("fr"));
 const holes = (s: string): string[] => [...new Set([...s.matchAll(/\{(\w+)/g)].map((m) => m[1]))].sort();
 /** identiques dans les deux langues, à raison */
-const SAME = new Set(["nav.play", "pause.title", "camp.missions", "camp.diff.0", "camp.diff.2", "common.menu", "common.max", "era.0.perk", "era.3", "nav.label", "up.farms.desc", "world.land.europe", "game.pause", "camp.missionsOf", "camp.provinces", "camp.held", "camp.heldStyle"]);
+const SAME = new Set(["nav.play", "pause.title", "camp.missions", "camp.diff.0", "camp.diff.2", "common.menu", "common.max", "era.0.perk", "era.3", "nav.label", "up.farms.desc", "world.land.europe", "game.pause", "camp.missionsOf", "camp.provinces", "camp.held", "camp.heldStyle", "diplo.ally", "diplo.mood.0", "unit.siege.1"]);
 
 describe("dictionnaires", () => {
   const keys = Object.keys(FR) as Key[];

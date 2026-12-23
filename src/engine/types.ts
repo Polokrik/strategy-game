@@ -54,6 +54,13 @@ export interface Hit {
   captured: boolean;
 }
 
+/** Rang (1 à 6) de chaque lignée d'unités d'un camp. */
+export interface Kit {
+  foot: number;
+  horse: number;
+  siege: number;
+}
+
 export interface GameState {
   bases: Base[];
   /** voisins de chaque territoire */
@@ -73,6 +80,8 @@ export interface GameState {
   productionMul: Record<OwnerId, number>;
   /** vitesse des troupes en marche (cavalerie des époques avancées) ; 1 par défaut */
   speedMul: Record<OwnerId, number>;
+  /** rangs des unités par camp (campagne Monde) : n'influe que sur le dessin */
+  kits?: Record<OwnerId, Kit>;
   /** force d'un assaut contre un territoire adverse (artillerie) ; 1 par défaut */
   attackMul: Record<OwnerId, number>;
   /** résistance des territoires d'un camp aux assauts (arbalétriers) ; 1 par défaut */

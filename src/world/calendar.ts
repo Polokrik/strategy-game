@@ -8,17 +8,32 @@ import { t } from "../i18n";
 
 export const fromBCE = (year: number): number => 1 - year;
 
-/** Durée d'un tour, en années, jusqu'à l'année `until` exclue. PROPOSITION (rapport R1), à réviser après test. */
+/** La partie s'arrête ici : le peuple le plus étendu l'emporte. */
+export const LAST_YEAR = 2026;
+
+/**
+ * Durée d'un tour, en années, jusqu'à l'année `until` exclue. HYPOTHÈSE D'ÉQUILIBRAGE : chaque période est un âge du jeu et
+ * dure dix tours (onze pour le dernier), si bien qu'une partie qui va jusqu'au bout les traverse tous en 61 tours.
+ */
 export const PERIODS: readonly { until: number; step: number }[] = [
-  { until: fromBCE(1000), step: 50 },
-  { until: 500, step: 25 },
-  { until: 1500, step: 10 },
-  { until: 1800, step: 5 },
-  { until: 1900, step: 2 },
-  { until: Infinity, step: 1 },
+  { until: fromBCE(1000), step: 200 },
+  { until: 500, step: 150 },
+  { until: 1300, step: 80 },
+  { until: 1800, step: 50 },
+  { until: 1920, step: 12 },
+  { until: LAST_YEAR, step: 10 },
+  { until: Infinity, step: 10 },
 ];
 
 export const START_YEAR = fromBCE(3000);
+
+/**
+ * Les six âges du jeu, et l'année qui ouvre chacun. CONVENTION DE JEU : ces techniques ne sont apparues ni partout, ni
+ * en même temps. La date ouvre un âge pour tous ; chaque peuple doit ensuite y consacrer son savoir.
+ */
+export const AGES: readonly number[] = [START_YEAR, ...PERIODS.slice(0, 5).map((p) => p.until)];
+/** Rang de l'âge (1 à 6) à cette date. */
+export const ageAt = (year: number): number => AGES.filter((from) => year >= from).length;
 
 const periodAt = (year: number) => PERIODS.find((p) => year < p.until)!;
 

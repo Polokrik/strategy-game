@@ -1,9 +1,10 @@
 import { digitsWidth, drawDigits } from "../digits";
 import { FLOW_COLOR, type View, pixelRatio, plate } from "../render";
 import { drawGulls, drawSea } from "../sea";
-import { type DecorKind, blit, building, hand } from "../sprites";
+import { type DecorKind, blit, building, footman, hand } from "../sprites";
 import { Terrain } from "../terrain";
 import { FACTION, FONT_BODY, GOLD, INK, OWNER, type Tone, UNCLAIMED } from "../theme";
+import { bond } from "./diplomacy";
 import { type Move, baseCapacity, capacityOf, routeOf, spareOf } from "./rules";
 import { type Biome, REGIONS, type Raid, type RegionId, type SocietyId, type Theatre, type WorldState, regionName } from "./state";
 
@@ -68,7 +69,7 @@ function terrainOf(th: Theatre): Terrain {
 }
 const plotOf = (th: Theatre, id: RegionId): number => th.regions.findIndex((r) => r.id === id);
 
-const RIVAL_TONES: Tone[] = [OWNER[2], OWNER[3], OWNER[4], FACTION.empire, FACTION.toulouse, { fill: "#8ddb5a", dark: "#356f1c" }, { fill: "#a0a5cf", dark: "#3f4678" }];
+const RIVAL_TONES: Tone[] = [OWNER[2], OWNER[3], OWNER[4], FACTION.empire, FACTION.toulouse, { fill: "#8ddb5a", dark: "#356f1c" }, { fill: "#a0a5cf", dark: "#3f4678" }, { fill: "#ff9a4a", dark: "#97470c" }, { fill: "#4db592", dark: "#12523f" }, { fill: "#bf8a5e", dark: "#5e3a1c" }, { fill: "#e2ea62", dark: "#747a0e" }];
 
 /** Couleur d'une société : le joueur est toujours bleu ; les autres gardent la couleur de leur rang de départ. */
 export function toneOf(w: WorldState, s: SocietyId | null): Tone {
@@ -83,6 +84,8 @@ export interface WorldPulse {
   /** absent : un simple déplacement */
   won?: boolean;
   tone: Tone;
+  /** rang des fantassins qui marchent en tête */
+  rank: number;
   start: number;
 }
 
@@ -160,6 +163,17 @@ function column(ctx: CanvasRenderingContext2D, lines: readonly Point[][], color:
   }
 }
 
+/** Point d'un tracé, à la part `f` de sa longueur, et s'il va vers la gauche à cet endroit. */
+function along(pts: readonly Point[], f: number): readonly [number, number, boolean] {
+  const lengths = pts.slice(1).map(([x, y], i) => Math.hypot(x - pts[i][0], y - pts[i][1]));
+  let k = lengths.reduce((a, b) => a + b, 0) * f;
+  let i = 0;
+  while (i < lengths.length - 1 && k > lengths[i]) k -= lengths[i++];
+  const g = Math.min(1, k / (lengths[i] || 1));
+  const [a, b] = [pts[i], pts[i + 1]];
+  return [a[0] + (b[0] - a[0]) * g, a[1] + (b[1] - a[1]) * g, b[0] < a[0]];
+}
+
 /** Flèche pleine : un ordre ou un flux, avec sa pointe aux deux tiers de la dernière étape. */
 function arrow(ctx: CanvasRenderingContext2D, lines: readonly Point[][], color: string, size: number): void {
   ctx.lineJoin = ctx.lineCap = "round";
@@ -197,7 +211,12 @@ function tag(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, 
 function drawPulse(ctx: CanvasRenderingContext2D, th: Theatre, p: WorldPulse, time: number, size: number): void {
   const k = (time - p.start) / PULSE_TIME;
   ctx.globalAlpha = k > 0.75 ? Math.max(0, (1 - k) * 4) : 1;
-  column(ctx, linesOf(th, p.route), p.tone.fill, Math.min(1, k / 0.45), time, size);
+  const lines = linesOf(th, p.route);
+  const done = Math.min(1, k / 0.45);
+  column(ctx, lines, p.tone.fill, done, time, size);
+  // un fantassin de son époque ouvre la marche
+  const [x, y, left] = along(lines.at(-1)!, done);
+  if (k < 0.5) blit(ctx, footman(p.tone, Math.floor(time * 8), p.rank), x, y + 1.6, 0.24 * size, left);
   if (k > 0.45 && p.won !== undefined) {
     const r = REGIONS[p.route.at(-1)!];
     const pop = Math.min(1, (k - 0.45) / 0.1) * size;
@@ -281,6 +300,9 @@ export function drawWorld(ctx: CanvasRenderingContext2D, view: View, th: Theatre
       const label = String(w.troops[r.id]);
       const width = Math.max(digitsWidth(label, 0.33 * size) + 1.6 * size, 5 * size);
       const y = r.y + 1;
+      // un liseré clair autour du compte : ce peuple a un accord avec le joueur (vert pour un allié)
+      const pact = owner && !mine ? bond(w, w.player, owner) : undefined;
+      if (pact) plate(ctx, r.x - width / 2 - 0.55 * size, y - 0.55 * size, width + 1.1 * size, 4.7 * size, pact.kind === "ally" ? "#8fe36a" : "#ffffff", INK, 0.3 * size);
       plate(ctx, r.x - width / 2, y, width, (mine ? 4.4 : 3.6) * size, tired ? "#6d7690" : tone ? tone.dark : "#f6f1df", tone ? INK : "#6b6350", 0.3 * size);
       drawDigits(ctx, label, r.x, y + 1.8 * size, tone ? "#fff" : "#3d3a30", 0.33 * size);
       if (!mine) continue;

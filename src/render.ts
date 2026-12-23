@@ -2,7 +2,7 @@ import { type Base, type GameState, NEUTRAL, PLAYER, type Point, type Squad } fr
 import { digitsWidth, drawDigits } from "./digits";
 import type { Fx } from "./fx";
 import { drawGulls, drawSea } from "./sea";
-import { PX, banner, blit, building, cannon, hand, minion, rider, shield } from "./sprites";
+import { PX, banner, blit, building, cannon, hand, engine, footman, minion, mount, rider, shield } from "./sprites";
 import { Terrain } from "./terrain";
 import { GOLD, INK, OWNER, type Tone } from "./theme";
 
@@ -233,7 +233,8 @@ function actorsOf(ctx: CanvasRenderingContext2D, s: GameState, fx: Fx, time: num
   }
   for (const q of s.squads) {
     const t = tone(q.owner);
-    const mounted = (s.speedMul[q.owner] ?? 1) > 1 && q.owner === PLAYER;
+    const kit = s.kits?.[q.owner];
+    const mounted = !kit && (s.speedMul[q.owner] ?? 1) > 1 && q.owner === PLAYER;
     const n = Math.min(mounted ? 7 : 10, Math.max(1, Math.ceil(q.count / (mounted ? 4 : 3))));
     const trail = trailOf(q, s.size.w);
     const next = s.bases[q.path[0]];
@@ -246,16 +247,22 @@ function actorsOf(ctx: CanvasRenderingContext2D, s: GameState, fx: Fx, time: num
       const x = at.x - at.dy * side;
       const y = at.y + at.dx * side + 2.5;
       const frame = Math.floor(time * (mounted ? 9 : 8) + i * 1.3);
+      // au Monde, la colonne mêle les unités du peuple : un monté tous les quatre, ses fantassins autour
+      const rides = mounted || (kit !== undefined && i % 4 === 2);
+      const img = kit ? (rides ? mount(t, frame, kit.horse) : footman(t, frame, kit.foot)) : mounted ? rider(t, frame) : minion(t, frame);
       out.push({
         y,
         draw: () => {
-          shadow(ctx, x, y - PX, mounted ? 6 : 4);
-          blit(ctx, mounted ? rider(t, frame) : minion(t, frame), x, y - (frame % 2 ? PX : 0), PX, at.dx < -0.05);
+          shadow(ctx, x, y - PX, rides ? 6 : 4);
+          blit(ctx, img, x, y - (frame % 2 ? PX : 0), PX, at.dx < -0.05);
         },
       });
     }
     out.push({ y: q.y + 2.4, draw: () => blit(ctx, banner(t, Math.floor(time * 6)), q.x + 2.5, q.y + 1.5) });
-    if ((s.attackMul[q.owner] ?? 1) > 1)
+    if (kit) {
+      // une arme de tir ou de siège accompagne les vraies armées, pas les petits renforts
+      if (n >= 3) out.push({ y: q.y + head.dy * 5 + 2.6, draw: () => blit(ctx, engine(t, Math.floor(time * 8), kit.siege), q.x + head.dx * 5.5, q.y + head.dy * 5.5 + 2.6, PX, head.dx < 0) });
+    } else if ((s.attackMul[q.owner] ?? 1) > 1)
       out.push({ y: q.y + head.dy * 5 + 2.6, draw: () => blit(ctx, cannon(t), q.x + head.dx * 5.5, q.y + head.dy * 5.5 + 2.6, PX, head.dx < 0) });
   }
   return out.sort((a, b) => a.y - b.y);

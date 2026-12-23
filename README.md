@@ -15,7 +15,7 @@ Sous Windows, `jouer.bat` installe au premier lancement puis ouvre le jeu ; `met
 - **Glisser** d'un de tes territoires vers une cible : la moitié des troupes part. Les pions dorés montrent la route, l'étiquette compare ce qui arrive à ce qui attend.
 - **Balayer** plusieurs de tes territoires avant de finir sur la cible : ils partent tous ensemble.
 - Plusieurs doigts peuvent donner des ordres en même temps.
-- **Pause** : le temps s'arrête et tu dessines ton plan. Glisse de territoire en territoire : la colonne ramasse les troupes en route. Un assaut part une fois ; un flux repart sans cesse. Deux assauts sur la même cible arrivent ensemble.
+- **Pause** : le temps s'arrête et tu dessines ton plan. Glisse de territoire en territoire : la colonne ramasse les troupes en route. Un assaut part une fois ; un flux repart sans cesse. Deux assauts sur la même cible arrivent ensemble. Trois pauses stratégiques par bataille ; une pause où tu ne traces rien ne compte pas.
 - **Renforts auto** : active-les, puis touche les territoires qui enverront leurs troupes au front tout seuls.
 - Deux troupes ennemies sur la même route se percutent : la plus grosse passe, diminuée.
 
@@ -23,7 +23,7 @@ Sous Windows, `jouer.bat` installe au premier lancement puis ouvre le jeu ; `met
 
 - **Jouer** : une échelle de niveaux sans fin. Six leçons, puis des cartes générées, une forteresse tous les cinq niveaux, trois étoiles par niveau. Les pièces gagnées achètent des améliorations permanentes. S'y ajoute un **défi du jour**, la même carte pour tout le monde, avec série de jours et résultat à partager.
 - **Campagne** : l'histoire de France, au tour par tour, sur 26 provinces. Les attaques adverses sont annoncées ; à chaque tour tu attaques, tu défends ou tu passes. L'or paie forteresses, cases de renfort et mercenaires. Trois scénarios, cinq difficultés, une sauvegarde par scénario.
-- **Monde** : la planète entière à partir de 3000 av. J.-C., 64 régions et sept autres peuples (ou l'Europe de l'Ouest, 28 régions). Tu fais glisser tes troupes d'une région à l'autre, tu les regroupes, tu traces des flux qui repartent à chaque tour. La chance affichée vient du rapport de forces, et tu joues la bataille ou tu la résous.
+- **Monde** : la planète entière à partir de 3000 av. J.-C., 133 régions, onze autres peuples et six âges, des lanciers aux blindés (ou l'Europe de l'Ouest, 28 régions). Tu fais glisser tes troupes d'une région à l'autre, tu les regroupes, tu traces des flux qui repartent à chaque tour. Tu signes des trêves et des alliances. La chance affichée vient du rapport de forces, et tu joues la bataille ou tu la résous.
 
 Le bouton **Armée** se trouve là où elle se bat : dans l'onglet Jouer (payé en pièces, pour toujours) et sur la carte de campagne (payé avec l'or de la partie, jusqu'à sa fin).
 
@@ -59,7 +59,7 @@ Documents : `DESIGN.md` (décisions et mesures), `docs/STYLE.md` (direction arti
 ## Limites connues
 
 - L'équilibrage est mesuré avec des bots. Seul le jeu réel tranche.
-- Les dates et notes historiques de la campagne (`src/campaign/france.ts`) n'ont pas été vérifiées. Le mode Monde ne contient aucune donnée historique.
+- Les dates et notes historiques de la campagne (`src/campaign/france.ts`) n'ont pas été vérifiées. Le mode Monde ne contient aucune donnée historique : ses âges et ses unités sont une convention de jeu.
 - Les camps se distinguent par leur couleur seulement.
 
 ---

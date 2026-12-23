@@ -205,6 +205,15 @@ h2 {
   background: linear-gradient(90deg, var(--ink) 0 5px, transparent 5px 9px, var(--ink) 9px);
 }
 
+#pause-btn small {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  line-height: 1;
+}
+
 .pill {
   display: inline-flex;
   align-items: center;
@@ -321,6 +330,9 @@ h2 {
   font-size: 0.8rem;
   font-weight: 500;
   color: var(--ink-soft);
+}
+#lore-news {
+  margin: 6px 0;
 }
 .list .btn {
   min-width: 82px;
@@ -896,6 +908,24 @@ li:has(.locked) .mini {
   place-items: center;
   width: 46px;
 }
+#diplo-list li {
+  flex-wrap: wrap;
+}
+#diplo-list .dot {
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 0 0 var(--px) var(--ink);
+}
+#diplo-list .why {
+  color: #8a1c14;
+}
+#diplo-list .row {
+  flex: 1 1 100%;
+}
+#diplo-list .row .btn {
+  flex: 1;
+  min-width: 0;
+}
 .list li.locked .mtext {
   color: var(--ink-soft);
 }
@@ -1188,8 +1218,13 @@ li:has(.locked) .mini {
   top: max(64px, env(safe-area-inset-top));
   transform: translateX(-50%);
   margin: 0;
+  width: max-content;
+  max-width: calc(100vw - 24px);
   background: var(--night-900);
   color: #fff;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
 }
 #toast.in {
   animation: drop 0.2s steps(4);
@@ -1198,6 +1233,15 @@ li:has(.locked) .mini {
   from {
     transform: translate(-50%, -30px);
     opacity: 0;
+  }
+}
+
+/* petit téléphone : le bandeau du Monde tient en deux lignes */
+@media (max-width: 380px) {
+  #world-hud .pill {
+    gap: 4px;
+    padding-inline: 7px;
+    font-size: 0.86rem;
   }
 }
 

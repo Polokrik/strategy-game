@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Unités par âge</title><body style="background:#7fb56a;margin:16px"><canvas id="c" width="1000" height="560"></canvas>
+<script type="module">
+import { footman, mount, engine, blit } from "/src/sprites.ts";
+import { OWNER } from "/src/theme.ts";
+const g = document.getElementById("c").getContext("2d");
+for (let k = 1; k <= 6; k++) { const x = k * 155 - 70;
+  blit(g, footman(OWNER[1], 0, k), x - 35, 110, 5); blit(g, footman(OWNER[2], 2, k), x + 40, 110, 5);
+  blit(g, mount(OWNER[1], 0, k), x, 250, 6); blit(g, engine(OWNER[3], 0, k), x, 400, 6);
+  blit(g, footman(OWNER[1], 0, k), x - 40, 470, 2); blit(g, mount(OWNER[1], 1, k), x, 470, 2); blit(g, engine(OWNER[1], 0, k), x + 45, 470, 2); }
+document.title = "ok";
+</script>
