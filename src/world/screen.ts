@@ -1,3 +1,4 @@
+import { pips } from "../army";
 import { sfx } from "../audio";
 import type { BattleRequest, BattleResult } from "../battle";
 import { percent, t } from "../i18n";
@@ -433,11 +434,4 @@ export function createWorldScreen(host: WorldHost) {
       setZoom(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
     },
   };
-}
-
-/** Pastilles de niveau : pleines jusqu'à `n`, vides ensuite. */
-export function pips(n: number, max: number): HTMLElement {
-  const box = el("span", "pips");
-  for (let i = 0; i < max; i++) box.append(el("i", i < n ? "on" : ""));
-  return box;
 }

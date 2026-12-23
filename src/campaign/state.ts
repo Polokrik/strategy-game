@@ -94,6 +94,8 @@ export interface CampaignState {
   reach0: number;
   /** cases de renforts automatiques achetées (en plus du ratio de la carte) */
   autoSlots: number;
+  /** niveaux d'entraînement achetés pour chaque unité */
+  units: Partial<Record<UnitId, number>>;
   /** compagnies de mercenaires engagées pour la prochaine bataille */
   mercs: number;
   missions: Mission[];
@@ -123,11 +125,41 @@ export const ERAS = [
   { from: 12, name: "era.2", perk: "era.2.perk" },
   { from: 20, name: "era.3", perk: "era.3.perk" },
 ] as const;
-export const CAVALRY_SPEED = 1.3;
-export const CROSSBOW_DEFENSE = 1.25;
-export const ARTILLERY_ATTACK = 1.25;
 export const eraIndex = (reach: number): number => ERAS.reduce((n, e, i) => (reach >= e.from ? i : n), 0);
 export const eraOf = (c: CampaignState): (typeof ERAS)[number] => ERAS[eraIndex(c.reach)];
+
+/* ---------- l'armée de la Couronne : chaque époque ouvre une unité, l'or l'entraîne ---------- */
+
+export type UnitId = "infantry" | "cavalry" | "crossbow" | "artillery";
+export interface UnitDef {
+  id: UnitId;
+  /** provinces à atteindre pour l'ouvrir */
+  from: number;
+  /** ce qu'elle apporte dès son arrivée, puis à chaque niveau (troupes pour les fantassins, multiplicateur sinon) */
+  base: number;
+  step: number;
+}
+export const UNITS: readonly UnitDef[] = [
+  { id: "infantry", from: ERAS[0].from, base: 0, step: 3 },
+  { id: "cavalry", from: ERAS[1].from, base: 1.3, step: 0.1 },
+  { id: "crossbow", from: ERAS[2].from, base: 1.25, step: 0.1 },
+  { id: "artillery", from: ERAS[3].from, base: 1.25, step: 0.1 },
+];
+export const unitDef = (id: UnitId): UnitDef => UNITS.find((u) => u.id === id)!;
+export const UNIT_COST = [30, 55, 90] as const;
+export const UNIT_MAX = UNIT_COST.length;
+export const unitOpen = (c: CampaignState, id: UnitId): boolean => c.reach >= unitDef(id).from;
+export const unitLevel = (c: CampaignState, id: UnitId): number => c.units[id] ?? 0;
+export const unitCost = (c: CampaignState, id: UnitId): number | null => UNIT_COST[unitLevel(c, id)] ?? null;
+export const canTrain = (c: CampaignState, id: UnitId): boolean => {
+  const cost = unitCost(c, id);
+  return c.status === "playing" && unitOpen(c, id) && cost !== null && c.gold >= cost;
+};
+/** Ce qu'apporte l'unité à un niveau donné, arrondi pour l'affichage comme pour le calcul. */
+export const unitEffect = (id: UnitId, level: number): number => Math.round((unitDef(id).base + unitDef(id).step * level) * 100) / 100;
+/** Troupes que l'entraînement des fantassins ajoute à chaque bataille de la Couronne. */
+export const drillTroops = (c: CampaignState): number => unitEffect("infantry", unitLevel(c, "infantry"));
+
 export const provincesOf = (c: CampaignState, f: FactionId): ProvinceId[] =>
   Object.keys(c.owner).filter((id) => c.owner[id] === f);
 export const goalOf = (c: CampaignState): ProvinceId[] => {

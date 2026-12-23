@@ -34,9 +34,13 @@ import {
   autoSlotCost,
   canBuyAutoSlot,
   canHire,
-  ARTILLERY_ATTACK,
-  CAVALRY_SPEED,
-  CROSSBOW_DEFENSE,
+  canTrain,
+  drillTroops,
+  unitCost,
+  unitEffect,
+  unitLevel,
+  unitOpen,
+  type UnitId,
   canFortify,
   draw,
   eraIndex,
@@ -82,6 +86,7 @@ export function newCampaign(
     threats: [],
     fort: {},
     autoSlots: 0,
+    units: {},
     reach: 0,
     reach0: 0,
     gold: START_GOLD,
@@ -153,10 +158,10 @@ export const RIVAL_LAG = 4;
  * qu'elle atteint l'époque ; le camp d'en face les obtient un peu plus tard, pour que la fin de partie reste disputée.
  */
 function withEras(c: CampaignState, s: GameState, crown: number, foe: number): GameState {
-  for (const [owner, era] of [[crown, eraIndex(c.reach)], [foe, eraIndex(c.reach - RIVAL_LAG)]] as const) {
-    if (era >= 1) s.speedMul[owner] = CAVALRY_SPEED;
-    if (era >= 2) s.defenseMul[owner] = CROSSBOW_DEFENSE;
-    if (era >= 3) s.attackMul[owner] = ARTILLERY_ATTACK;
+  const era = eraIndex(c.reach - RIVAL_LAG);
+  for (const [id, mul, rank] of [["cavalry", s.speedMul, 1], ["crossbow", s.defenseMul, 2], ["artillery", s.attackMul, 3]] as const) {
+    if (unitOpen(c, id)) mul[crown] = unitEffect(id, unitLevel(c, id)); // l'or de la Couronne entraîne ses unités
+    if (era >= rank) mul[foe] = unitEffect(id, 0);
   }
   return s;
 }
@@ -176,7 +181,7 @@ export function battleLevel(c: CampaignState, target: ProvinceId): LevelDef {
     ais: [{ owner: FOE.owner, personality: foe.personality, handicap: foe.handicap * pressure(c) * resolve(c, foe.id) * fortMul(c, target) }],
     auto: true,
     autoBonus: c.autoSlots,
-    build: () => withEras(c, battleState(tierOf(target), attackerTroops(c, CROWN) + mercTroops(c), defenseOf(c, target), seed), START.owner, FOE.owner),
+    build: () => withEras(c, battleState(tierOf(target), attackerTroops(c, CROWN) + drillTroops(c) + mercTroops(c), defenseOf(c, target), seed), START.owner, FOE.owner),
   };
 }
 
@@ -193,7 +198,7 @@ export function defenseLevel(c: CampaignState, t: Threat): LevelDef {
     auto: true,
     autoBonus: c.autoSlots,
     build: () => {
-      const s = battleState(tierOf(t.target), defenseOf(c, t.target) + mercTroops(c), attackerTroops(c, t.attacker), seed);
+      const s = battleState(tierOf(t.target), defenseOf(c, t.target) + drillTroops(c) + mercTroops(c), attackerTroops(c, t.attacker), seed);
       s.productionMul[START.owner] = fortMul(c, t.target); // le joueur défend derrière ses murs
       return withEras(c, s, START.owner, FOE.owner);
     },
@@ -253,7 +258,8 @@ function duel(
   /** troupes en plus pour la Couronne, quand le joueur se bat lui-même */
   extra = 0,
 ): Duel {
-  const s = battleState(tierOf(target), attackerTroops(c, attacker) + (attacker === CROWN ? extra : 0), defenseOf(c, target) + (defender === CROWN ? extra : 0), seed);
+  const crown = drillTroops(c) + extra;
+  const s = battleState(tierOf(target), attackerTroops(c, attacker) + (attacker === CROWN ? crown : 0), defenseOf(c, target) + (defender === CROWN ? crown : 0), seed);
   if (attacker === CROWN) withEras(c, s, START.owner, FOE.owner);
   else if (defender === CROWN) withEras(c, s, FOE.owner, START.owner);
   // la résistance qui monte avec l'empire s'applique à l'IA dès qu'elle affronte la Couronne, dans les deux sens ;
@@ -312,7 +318,7 @@ export function estimate(c: CampaignState, target: ProvinceId, kind: Stake, n = 
   const attacker = kind === "attack" ? CROWN : threat!.attacker;
   const key = [
     c.turn, target, kind, c.owner[target], fortOf(c, target), provincesOf(c, CROWN).length, provincesOf(c, attacker).length,
-    c.reach, c.difficulty ?? 1, attacker, pace, c.mercs,
+    c.reach, c.difficulty ?? 1, attacker, pace, c.mercs, JSON.stringify(c.units),
   ].join("|");
   const proxy = kind === "auto" ? garrison(c) : { ...PLAYER_PROXY, interval: pace };
   let runs = 0;
@@ -432,6 +438,15 @@ export function buyAutoSlot(c: CampaignState): string | null {
   c.gold -= cost;
   c.autoSlots++;
   return say(c, tr("log.slot", { n: c.autoSlots }));
+}
+
+/** Dépense de l'or pour entraîner une unité : elle garde son niveau jusqu'à la fin de la campagne. */
+export function train(c: CampaignState, id: UnitId): string | null {
+  const cost = unitCost(c, id);
+  if (cost === null || !canTrain(c, id)) return null;
+  c.gold -= cost;
+  c.units[id] = unitLevel(c, id) + 1;
+  return say(c, tr("log.train", { name: tr(`unit.${id}`), n: c.units[id]! }));
 }
 
 /** Engage une compagnie de mercenaires pour la prochaine bataille jouée. */
@@ -574,6 +589,7 @@ export function deserialize(raw: string | null): CampaignState | null {
     c.gold ??= 0;
     c.autoSlots ??= 0;
     c.mercs ??= 0;
+    c.units ??= {};
     c.reach ??= provincesOf(c, CROWN).length;
     c.reach0 ??= Math.min(c.reach, 3);
     c.missions ??= [];

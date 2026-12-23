@@ -1,11 +1,13 @@
+import { type ArmyRow, openArmy } from "../army";
 import { sfx } from "../audio";
 import type { BattleRequest, BattleResult } from "../battle";
-import { pick, t } from "../i18n";
-import { icon } from "../icons";
+import { decimal, pick, t } from "../i18n";
+import { icon, imageOf } from "../icons";
 import type { View } from "../render";
 import { buzz } from "../settings";
 import { store } from "../store";
-import { FACTION } from "../theme";
+import { type Sprite, cannon, minion, rider, shield } from "../sprites";
+import { FACTION, OWNER } from "../theme";
 import { $, type ResultSpec, ask, btn, chip, el, fmtTime, label, segmented } from "../ui";
 import {
   type CampaignState,
@@ -13,6 +15,17 @@ import {
   INCOME,
   MERC_TROOPS,
   type Mission,
+  AUTO_SLOT_COST,
+  UNITS,
+  UNIT_MAX,
+  type UnitId,
+  canTrain,
+  drillTroops,
+  train,
+  unitCost,
+  unitEffect,
+  unitLevel,
+  unitOpen,
   type Stake,
   type Threat,
   type TurnEvent,
@@ -217,16 +230,14 @@ export function createCampaignScreen(host: CampaignHost) {
     jobs = [];
     const main = btn("cp-main");
     const fort = btn("cp-fort");
-    const auto = btn("cp-auto");
-    const slot = autoSlotCost(c);
+    const army = btn("cp-army");
     chips().replaceChildren();
     fort.hidden = true;
     main.hidden = true;
     main.disabled = false;
     $("cp-pass").hidden = false;
-    auto.hidden = selected !== null;
-    auto.disabled = !canBuyAutoSlot(c);
-    label(auto, t("camp.autoSlot"), slot === null ? t("common.max") : t("camp.cost", { n: slot }));
+    army.hidden = selected !== null || c.status !== "playing";
+    army.classList.toggle("news", UNITS.some((u) => canTrain(c, u.id)));
     const mercs = btn("cp-merc");
     const price = mercCost(c);
     mercs.hidden = true;
@@ -272,13 +283,13 @@ export function createCampaignScreen(host: CampaignHost) {
       mercs.hidden = false;
       main.disabled = c.status !== "playing";
       main.textContent = t("camp.defend");
-      $("cp-note").textContent = t("camp.defendNote", { def: defenseOf(c, id) + mercTroops(c), atk: attackerTroops(c, threat.attacker) });
+      $("cp-note").textContent = t("camp.defendNote", { def: defenseOf(c, id) + drillTroops(c) + mercTroops(c), atk: attackerTroops(c, threat.attacker) });
       return;
     }
 
     if (canAttack(c, id)) {
       const danger = chip(t("camp.oddsWait"), "wait");
-      chips().append(danger, chip(t("camp.army", { n: attackerTroops(c, CROWN) + mercTroops(c) }), c.mercs ? "good" : ""), chip(defense));
+      chips().append(danger, chip(t("camp.army", { n: attackerTroops(c, CROWN) + drillTroops(c) + mercTroops(c) }), c.mercs ? "good" : ""), chip(defense));
       forecast(c, id, "attack", (p) => {
         const d = dangerOf(p);
         danger.className = `chip danger-${d}`;
@@ -297,7 +308,7 @@ export function createCampaignScreen(host: CampaignHost) {
     const main = btn("cp-main");
     jobs = [];
     $("cp-fort").hidden = true;
-    $("cp-auto").hidden = true;
+    $("cp-army").hidden = true;
     $("cp-merc").hidden = true;
     $("cp-pass").hidden = true;
     main.hidden = false;
@@ -324,6 +335,58 @@ export function createCampaignScreen(host: CampaignHost) {
     selected = id;
     render();
     host.layout();
+  }
+
+  /* ---------- armée : les unités s'entraînent ici, avec l'or de la campagne ---------- */
+
+  const PICTURES: Record<UnitId, () => Sprite> = {
+    infantry: () => minion(OWNER[1], 0),
+    cavalry: () => rider(OWNER[1], 0),
+    crossbow: () => shield(OWNER[1]),
+    artillery: () => cannon(OWNER[1]),
+  };
+
+  function showArmy(): void {
+    const c = camp;
+    if (!c || phase) return;
+    const show = (id: UnitId, n: number): string => (id === "infantry" ? `+${unitEffect(id, n)}` : `×${decimal(unitEffect(id, n))}`);
+    openArmy({
+      title: t("army.title"),
+      note: t("army.note"),
+      purse: () => c.gold,
+      rows: (): ArmyRow[] => [
+        ...UNITS.map((u): ArmyRow => {
+          const level = unitLevel(c, u.id);
+          const cost = unitCost(c, u.id);
+          return {
+            picture: imageOf(PICTURES[u.id](), 3, `unit-${u.id}`),
+            name: t(`unit.${u.id}`),
+            effect: `${cost === null ? show(u.id, level) : `${show(u.id, level)} → ${show(u.id, level + 1)}`} ${t(`unit.${u.id}.desc`)}`,
+            level,
+            max: UNIT_MAX,
+            cost,
+            can: canTrain(c, u.id),
+            locked: unitOpen(c, u.id) ? undefined : t("unit.locked", { n: u.from, have: c.reach }),
+            buy: () => train(c, u.id) !== null,
+          };
+        }),
+        {
+          picture: icon("fast", 3),
+          name: t("game.auto"),
+          effect: t("unit.slots", { n: c.autoSlots }),
+          level: c.autoSlots,
+          max: AUTO_SLOT_COST.length,
+          cost: autoSlotCost(c),
+          can: canBuyAutoSlot(c),
+          buy: () => buyAutoSlot(c) !== null,
+        },
+      ],
+      closed() {
+        save();
+        render();
+        host.layout();
+      },
+    });
   }
 
   /* ---------- actions ---------- */
@@ -572,12 +635,8 @@ export function createCampaignScreen(host: CampaignHost) {
     save();
     render();
   });
-  $("cp-auto").addEventListener("click", () => {
-    if (!camp || !buyAutoSlot(camp)) return;
-    sfx("coin");
-    save();
-    render();
-  });
+  $("cp-army").addEventListener("click", showArmy);
+  $("camp-gold").addEventListener("click", showArmy);
   $("cp-pass").addEventListener("click", pass);
   $("camp-missions").addEventListener("click", showMissions);
   $("missions-ok").addEventListener("click", () => ($("missions").hidden = true));
@@ -595,7 +654,5 @@ export function createCampaignScreen(host: CampaignHost) {
     },
     inPhase: () => phase !== null,
     journal: () => store(KEY_JOURNAL) ?? "[]",
-    /** pour la fiche des unités : campagne choisie et record de provinces */
-    reach: () => ({ name: pick(SCENARIOS[scenarioPick].short), reach: saves[SCENARIOS[scenarioPick].id]?.reach ?? null }),
   };
 }

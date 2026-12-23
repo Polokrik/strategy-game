@@ -9,6 +9,12 @@ import {
   MERC_COST,
   MERC_TROOPS,
   RIVAL_LAG,
+  UNIT_COST,
+  canTrain,
+  drillTroops,
+  train,
+  unitEffect,
+  unitOpen,
   hire,
   resolve,
   type CampaignState,
@@ -726,5 +732,43 @@ describe("fin de partie", () => {
     expect(resolve(c, "champagne")).toBeLessThan(1);
     expect(resolve(c, "plantagenets")).toBe(1);
     expect(resolve(c, "neutral")).toBe(1);
+  });
+});
+
+describe("l'armée de la Couronne", () => {
+  const START_ID = 1;
+  it("les fantassins s'entraînent dès le début : plus de troupes dans chaque bataille", () => {
+    const c = newCampaign("philippe-auguste", 4);
+    const before = battleLevel(c, targets(c)[0]).build().bases.find((b) => b.owner === START_ID)!.troops;
+    c.gold = UNIT_COST[0];
+    expect(train(c, "infantry")).toContain("Fantassins");
+    expect(c.gold).toBe(0);
+    expect(drillTroops(c)).toBe(3);
+    expect(battleLevel(c, targets(c)[0]).build().bases.find((b) => b.owner === START_ID)!.troops).toBe(before + 3);
+  });
+  it("une unité fermée ne s'entraîne pas ; ouverte, chaque niveau la renforce et l'adversaire n'en profite pas", () => {
+    const c = newCampaign("la-france-se-fait", 4);
+    c.gold = 999;
+    expect(unitOpen(c, "cavalry")).toBe(false);
+    expect(train(c, "cavalry")).toBeNull();
+    c.reach = 12;
+    train(c, "cavalry");
+    train(c, "crossbow");
+    const s = battleLevel(c, targets(c)[0]).build();
+    expect(s.speedMul[1]).toBe(unitEffect("cavalry", 1));
+    expect(s.defenseMul[1]).toBe(unitEffect("crossbow", 1));
+    expect(s.speedMul[2]).toBe(unitEffect("cavalry", 0)); // l'adversaire a l'unité, pas l'entraînement
+    expect(s.attackMul[1]).toBeUndefined();
+  });
+  it("s'arrête au niveau maximum et survit à la sauvegarde ; une vieille partie repart de zéro", () => {
+    const c = newCampaign("la-france-se-fait", 4);
+    c.gold = 999;
+    for (let i = 0; i < 6; i++) train(c, "infantry");
+    expect(c.units.infantry).toBe(UNIT_COST.length);
+    expect(canTrain(c, "infantry")).toBe(false);
+    expect(deserialize(serialize(c))!.units).toEqual(c.units);
+    const old = JSON.parse(serialize(c)) as Partial<typeof c>;
+    delete old.units;
+    expect(deserialize(JSON.stringify(old))!.units).toEqual({});
   });
 });

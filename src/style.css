@@ -683,8 +683,10 @@ h2 {
   margin-top: 8px;
 }
 #play {
-  width: calc(100% - 2 * var(--px));
-  margin-top: 8px;
+  flex: 2 1 55%;
+}
+#play-army {
+  flex: 1 1 26%;
 }
 .best {
   font-weight: 700;
@@ -873,49 +875,32 @@ li:has(.locked) .mini {
   font-size: 1.3rem;
 }
 
-#sq-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  margin: 8px 3px;
+#army .panel {
+  max-height: 66vh;
 }
-.unit {
-  position: relative;
+#army .purse {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
-  min-width: 0;
-  min-height: 84px;
-  padding: 7px 2px;
-  background: var(--paper-2);
-  font-size: 0.74rem;
-  font-weight: 700;
-  box-shadow: var(--frame);
+  justify-content: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
 }
-.unit > .px:first-child {
-  max-width: 86%;
-  object-fit: contain;
+#army .purse b {
+  font-weight: 400;
 }
-.unit[aria-pressed="true"] {
-  background: var(--gold-300);
+.pic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
 }
-.unit.locked > .px:first-child {
-  filter: brightness(0) opacity(0.35);
+.list li.locked .mtext {
+  color: var(--ink-soft);
 }
-.unit.locked > .px:last-child {
-  position: absolute;
-  top: 22px;
-}
-.stat-line {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 3px dotted var(--paper-3);
-  font-weight: 700;
-  color: var(--ink);
+.list li.locked .pic {
+  filter: brightness(0) opacity(0.3);
 }
 
 #tabs {
@@ -964,11 +949,12 @@ li:has(.locked) .mini {
 #plan #plan-resume {
   flex: 2 1 38%;
 }
-#pause-btn {
+#pause-btn,
+.btn.news {
   position: relative;
 }
 #pause-btn.news::after,
-#tabs button.news::after {
+.btn.news::after {
   content: "";
   position: absolute;
   top: 7px;
@@ -978,7 +964,8 @@ li:has(.locked) .mini {
   background: var(--red-500);
   box-shadow: 0 0 0 2px var(--ink);
 }
-#pause-btn.news::after {
+#pause-btn.news::after,
+.btn.news::after {
   top: -4px;
   left: auto;
   right: -4px;
@@ -1000,6 +987,7 @@ li:has(.locked) .mini {
 .modal.end {
   background: rgba(16, 24, 44, 0.55);
 }
+#army,
 #ask,
 #copy {
   z-index: 8;
@@ -1308,7 +1296,7 @@ li:has(.locked) .mini {
     padding: 2px 6px 6px;
   }
   .rank,
-  .card .note:not(#sq-detail),
+  .card .note,
   .tiny,
   .sheet .note {
     display: none;

@@ -1,17 +1,17 @@
+import { openArmy } from "../army";
 import { sfx } from "../audio";
 import type { BattleRequest, BattleResult } from "../battle";
 import { orient } from "../engine/orient";
 import type { GameState } from "../engine/types";
-import { type Key, lang, t } from "../i18n";
+import { type Key, lang, percent, t } from "../i18n";
 import { icon } from "../icons";
 import { store } from "../store";
-import { $, type ResultSpec, btn, el, copyText, fmtTime, toast } from "../ui";
+import { $, type ResultSpec, btn, el, copyText, fmtTime, label, toast } from "../ui";
 import { type Stage, dailyStage, isBoss, stage } from "./ladder";
 import {
   type Outcome,
   RANKS,
   UPGRADES,
-  type UpgradeId,
   buy,
   canBuy,
   costOf,
@@ -30,7 +30,7 @@ import {
 const KEY = "conquete.progression";
 const KEY_OLD = "conquete.done"; // chapitres terminés, avant l'échelle
 const TIPS: readonly Key[] = ["end.tip.sweep", "end.tip.full", "end.tip.intercept", "end.tip.neutral"];
-export const UP_ICONS = { garrison: "helmet", farms: "wheat", boots: "boots", walls: "wall" } as const;
+const UP_ICONS = { garrison: "helmet", farms: "wheat", boots: "boots", walls: "wall" } as const;
 
 export interface ArcadeHost {
   mode(m: "menu"): void;
@@ -39,7 +39,6 @@ export interface ArcadeHost {
   battle(r: BattleRequest): void;
   result(r: ResultSpec): void;
   isWide(): boolean;
-  openArmy(): void;
 }
 
 export function createArcade(host: ArcadeHost) {
@@ -74,6 +73,8 @@ export function createArcade(host: ArcadeHost) {
     const next = nextLevel(p);
     chosen = Math.min(chosen, next);
     $("coins-n").textContent = String(p.coins);
+    label($("play-army"), t("army.open"), t("army.coins", { n: p.coins }));
+    btn("play-army").classList.toggle("news", affordable());
 
     const rank = rankIndex(next);
     $("rank-name").textContent = t(`rank.${rank}` as Key);
@@ -162,7 +163,7 @@ export function createArcade(host: ArcadeHost) {
         const actions: ResultSpec["actions"][number][] = [];
         if (r.won) actions.push({ text: t("play.next"), kind: "green", run: () => ((chosen = n + 1), playLevel()) });
         else actions.push({ text: t("common.replay"), kind: "green", run: playLevel });
-        if (affordable()) actions.push({ text: t("play.up"), kind: "gold", run: host.openArmy });
+        if (affordable()) actions.push({ text: t("play.up"), kind: "gold", run: army });
         if (r.won && starsFor(o, st) < 3) actions.push({ text: t("common.replay"), kind: "blue", run: () => ((chosen = n), playLevel()) });
         actions.push({ text: t("common.menu"), kind: "link", run: () => ((chosen = Math.min(r.won ? n + 1 : n, nextLevel(p))), host.mode("menu")) });
         host.result({ won: r.won, title: t(r.won ? "end.win" : "end.lose"), stats: stats(r), goals: r.won ? goalLines(st, o) : undefined, coins: reward.coins || undefined, news, tip: r.won ? undefined : nextTip(), actions });
@@ -224,7 +225,37 @@ export function createArcade(host: ArcadeHost) {
     if (await copyText(text)) toast(t("daily.copied"));
   }
 
+  function army(): void {
+    openArmy({
+      title: t("army.title"),
+      note: t("up.note"),
+      purse: () => p.coins,
+      rows: () =>
+        UPGRADES.map((u) => {
+          const level = p.up[u.id];
+          const cost = costOf(p, u.id);
+          const show = (n: number): string => (u.id === "garrison" ? `+${u.step * n}` : `+${percent(Math.round(u.step * n * 100))}`);
+          return {
+            picture: icon(UP_ICONS[u.id], 3),
+            name: t(`up.${u.id}`),
+            effect: `${cost === null ? show(level) : `${show(level)} → ${show(level + 1)}`} ${t(`up.${u.id}.desc`)}`,
+            level,
+            max: u.max,
+            cost,
+            can: canBuy(p, u.id),
+            buy() {
+              if (!buy(p, u.id)) return false;
+              save();
+              return true;
+            },
+          };
+        }),
+      closed: host.refreshMenu,
+    });
+  }
+
   $("play").addEventListener("click", playLevel);
+  $("play-army").addEventListener("click", army);
   $("daily").addEventListener("click", playDaily);
 
   return {
@@ -234,14 +265,6 @@ export function createArcade(host: ArcadeHost) {
       const { state } = current();
       orient(state, host.isWide());
       return state;
-    },
-    coins: () => p.coins,
-    affordable,
-    upgrades: () => UPGRADES.map((u) => ({ ...u, level: p.up[u.id], cost: costOf(p, u.id), can: canBuy(p, u.id) })),
-    buy(id: UpgradeId): boolean {
-      if (!buy(p, id)) return false;
-      save();
-      return true;
     },
   };
 }

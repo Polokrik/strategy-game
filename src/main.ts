@@ -5,7 +5,7 @@ import "@fontsource/lilita-one/400.css";
 import "@fontsource/pixelify-sans/700.css";
 
 import { createArcade } from "./arcade/screen";
-import { renderArmy } from "./army";
+import { initArmy } from "./army";
 import { music, refreshAudio, sfx, unlockAudio } from "./audio";
 import { type BattleRequest, createBattle } from "./battle";
 import { CAMPAIGN_WORLD } from "./campaign/render";
@@ -16,15 +16,15 @@ import { fillIcons } from "./icons";
 import { type View, drawBackdrop, drawBattle, frameOf, pixelRatio } from "./render";
 import { change, settings } from "./settings";
 import { applyTheme } from "./theme";
-import { $, type ResultSpec, applyStrings, btn, copyText, initAsk, segmented, showResult } from "./ui";
+import { $, type ResultSpec, applyStrings, copyText, initAsk, segmented, showResult } from "./ui";
 import { WORLD_SIZE } from "./world/render";
 import { createWorldScreen } from "./world/screen";
 
 /** Chef d'orchestre : quel écran est affiché, où va la carte, et la boucle d'affichage. Chaque écran gère le reste. */
 
 type Mode = "menu" | "game" | "result" | "campaign" | "chronicle" | "pick" | "world";
-type Tab = "play" | "campaign" | "world" | "squad";
-const TABS: readonly Tab[] = ["play", "campaign", "world", "squad"];
+type Tab = "play" | "campaign" | "world";
+const TABS: readonly Tab[] = ["play", "campaign", "world"];
 
 const canvas = $("game") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d", { alpha: false })!;
@@ -128,12 +128,10 @@ function refreshMenu(): void {
     $(`tab-${k}`).setAttribute("aria-selected", String(tab === k));
     $(`pane-${k}`).hidden = tab !== k;
   }
-  $("coins").hidden = tab !== "play" && tab !== "squad";
-  btn("tab-squad").classList.toggle("news", arcade.affordable());
+  $("coins").hidden = tab !== "play";
   if (tab === "play") arcade.renderMenu();
   else if (tab === "campaign") campaign.renderMenu();
-  else if (tab === "world") world.renderMenu();
-  else renderArmy(arcade, campaign.reach(), refreshMenu);
+  else world.renderMenu();
   layout();
 }
 
@@ -149,7 +147,7 @@ const showEnd = (r: ResultSpec): void => {
 };
 
 const battle = createBattle({ enter: () => setMode("game"), layout, isWide, reducedMotion: () => still.matches });
-const arcade = createArcade({ mode: setMode, layout, refreshMenu, battle: startBattle, result: showEnd, isWide, openArmy: () => openTab("squad") });
+const arcade = createArcade({ mode: setMode, layout, refreshMenu, battle: startBattle, result: showEnd, isWide });
 const campaign = createCampaignScreen({ mode: setMode, layout, refreshMenu, battle: startBattle, result: showEnd });
 const world = createWorldScreen({ mode: setMode, layout, battle: startBattle, result: showEnd });
 
@@ -250,13 +248,14 @@ function frame(ms: number): void {
   else if (mode === "world" || (mode === "menu" && tab === "world")) world.draw(ctx, view, now, mode === "menu");
   else if (mode === "campaign" || mode === "pick" || mode === "chronicle") campaign.draw(ctx, view, now, mode);
   else if (mode === "menu" && tab === "campaign") campaign.draw(ctx, view, now, "menu");
-  else if (mode === "menu" && (tab === "play" || isWide())) drawBattle(ctx, view, arcade.preview(), noFx, now);
+  else if (mode === "menu") drawBattle(ctx, view, arcade.preview(), noFx, now);
   else drawBackdrop(ctx, view, now);
   requestAnimationFrame(frame);
 }
 
 applyTheme();
 initAsk();
+initArmy();
 fillIcons(document);
 relabel();
 setMode("menu");

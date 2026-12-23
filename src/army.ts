@@ -1,70 +1,82 @@
-import { type Arcade, UP_ICONS } from "./arcade/screen";
 import { sfx } from "./audio";
-import { ARTILLERY_ATTACK, CAVALRY_SPEED, CROSSBOW_DEFENSE, ERAS } from "./campaign/state";
-import { type Key, decimal, percent, t } from "./i18n";
-import { icon, imageOf } from "./icons";
-import { type Sprite, cannon, minion, rider, shield } from "./sprites";
-import { OWNER } from "./theme";
+import { t } from "./i18n";
+import { icon } from "./icons";
+import { buzz } from "./settings";
 import { $, el, label } from "./ui";
-import { pips } from "./world/screen";
 
-/** L'onglet Armée : améliorations permanentes de l'échelle, puis unités débloquées par les campagnes de France. */
-
-interface Unit {
-  id: "infantry" | "cavalry" | "crossbow" | "artillery";
-  /** provinces à atteindre dans la campagne ; 0 : disponible d'office */
-  from: number;
-  stat: Key;
-  value: number;
-  sprite: () => Sprite;
+/**
+ * La fenêtre Armée. Chaque mode l'ouvre avec ses propres lignes et sa propre monnaie : on améliore toujours l'armée là
+ * où elle se bat (retour de jeu : un onglet séparé, à lire sans rien pouvoir y faire, n'avait pas de sens).
+ */
+export interface ArmyRow {
+  picture: HTMLElement;
+  name: string;
+  /** ce que l'unité apporte aujourd'hui, et ce que donnerait le niveau suivant */
+  effect: string;
+  level: number;
+  max: number;
+  /** null : au maximum */
+  cost: number | null;
+  can: boolean;
+  /** condition d'ouverture, si l'unité n'est pas encore là */
+  locked?: string;
+  buy(): boolean;
 }
-const UNITS: readonly Unit[] = [
-  { id: "infantry", from: 0, stat: "stat.speed", value: 1, sprite: () => minion(OWNER[1], 0) },
-  { id: "cavalry", from: ERAS[1].from, stat: "stat.speed", value: CAVALRY_SPEED, sprite: () => rider(OWNER[1], 0) },
-  { id: "crossbow", from: ERAS[2].from, stat: "stat.defense", value: CROSSBOW_DEFENSE, sprite: () => shield(OWNER[1]) },
-  { id: "artillery", from: ERAS[3].from, stat: "stat.attack", value: ARTILLERY_ATTACK, sprite: () => cannon(OWNER[1]) },
-];
-let picked: Unit["id"] = "infantry";
+export interface ArmySpec {
+  title: string;
+  purse(): number;
+  rows(): readonly ArmyRow[];
+  note: string;
+  closed(): void;
+}
 
-export function renderArmy(arcade: Arcade, campaign: { name: string; reach: number | null }, refresh: () => void): void {
-  $("coins-n").textContent = String(arcade.coins());
-  $("up-list").replaceChildren(
-    ...arcade.upgrades().map((u) => {
+let open: ArmySpec | null = null;
+
+function render(): void {
+  if (!open) return;
+  $("army-title").textContent = open.title;
+  $("army-purse").textContent = String(open.purse());
+  $("army-note").textContent = open.note;
+  $("army-list").replaceChildren(
+    ...open.rows().map((r) => {
+      const text = el("div", "mtext", r.name, el("small", "", r.locked ?? r.effect));
+      const pic = el("span", "pic", r.picture);
+      if (r.locked) return el("li", "locked", pic, text, icon("lock", 3));
+      text.append(pips(r.level, r.max));
       const b = el("button", "btn btn-gold");
-      if (u.cost === null) label(b, t("common.max"));
-      else b.append(icon("coin", 2), String(u.cost));
-      b.disabled = !u.can;
-      b.setAttribute("aria-label", `${t(`up.${u.id}`)} : ${u.cost ?? t("up.owned")}`);
+      if (r.cost === null) label(b, t("common.max"));
+      else b.append(icon("coin", 2), String(r.cost));
+      b.disabled = !r.can;
+      b.setAttribute("aria-label", `${r.name} : ${r.cost ?? t("common.max")}`);
       b.addEventListener("click", () => {
-        if (!arcade.buy(u.id)) return;
+        if (!r.buy()) return;
         sfx("build");
-        refresh();
+        buzz(15);
+        render();
       });
-      const total = u.id === "garrison" ? `+${u.step * u.level}` : `+${percent(Math.round(u.step * u.level * 100))}`;
-      return el("li", "", icon(UP_ICONS[u.id], 3), el("div", "mtext", t(`up.${u.id}`), el("small", "", `${total} ${t(`up.${u.id}.desc`)}`), pips(u.level, u.max)), b);
+      return el("li", "", pic, text, b);
     }),
   );
+}
 
-  const reach = campaign.reach ?? 0;
-  $("sq-camp").textContent = campaign.reach === null ? t("unit.none", { campaign: campaign.name }) : t("unit.scope", { campaign: campaign.name, n: reach });
-  $("sq-grid").replaceChildren(
-    ...UNITS.map((u) => {
-      const open = reach >= u.from;
-      const b = el("button", `unit${open ? "" : " locked"}`, imageOf(u.sprite(), 4, `unit-${u.id}`), el("span", "nm", open ? t(`unit.${u.id}`) : t("unit.locked", { n: u.from })));
-      if (!open) b.append(icon("lock", 2));
-      b.setAttribute("aria-pressed", String(u.id === picked));
-      b.addEventListener("click", () => {
-        picked = u.id;
-        sfx("click");
-        refresh();
-      });
-      return b;
-    }),
-  );
-  const u = UNITS.find((x) => x.id === picked)!;
-  const open = reach >= u.from;
-  $("sq-detail").replaceChildren(
-    el("p", "", open ? t(`unit.${u.id}.desc`) : t("unit.lockedText", { n: u.from, have: reach })),
-    ...(open ? [el("p", "stat-line", el("span", "", t(u.stat)), el("b", "", `×${decimal(u.value)}`))] : []),
-  );
+export function openArmy(spec: ArmySpec): void {
+  open = spec;
+  sfx("click");
+  render();
+  $("army").hidden = false;
+}
+
+export function initArmy(): void {
+  $("army-ok").addEventListener("click", () => {
+    $("army").hidden = true;
+    open?.closed();
+    open = null;
+  });
+}
+
+/** Pastilles de niveau : pleines jusqu'à `n`, vides ensuite. */
+export function pips(n: number, max: number): HTMLElement {
+  const box = el("span", "pips");
+  for (let i = 0; i < max; i++) box.append(el("i", i < n ? "on" : ""));
+  return box;
 }

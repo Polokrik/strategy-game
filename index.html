@@ -51,7 +51,7 @@
     <div id="camp-hud" class="bar wrap" hidden>
       <button id="camp-back" class="square" data-i18n-label="common.menu">‹</button>
       <span class="pill" id="camp-when"></span>
-      <span class="pill" data-i18n-label="common.gold"><i data-icon="coin"></i><span id="gold-n"></span></span>
+      <button class="pill" id="camp-gold" data-i18n-label="army.title"><i data-icon="coin"></i><span id="gold-n"></span></button>
       <button class="pill" id="camp-missions"><i data-icon="scroll"></i><span id="mission-n"></span></button>
       <span class="pill" id="camp-goal"></span>
       <button class="pill warn" id="camp-threats" hidden></button>
@@ -70,7 +70,7 @@
         <button id="cp-main" class="btn btn-green"></button>
         <button id="cp-merc" class="btn btn-gold"></button>
         <button id="cp-fort" class="btn btn-gold"></button>
-        <button id="cp-auto" class="btn btn-gold"></button>
+        <button id="cp-army" class="btn btn-gold" data-i18n="army.open"></button>
         <button id="cp-pass" class="btn btn-blue" data-i18n="camp.pass"></button>
       </div>
     </section>
@@ -124,7 +124,10 @@
             <p class="note" id="m-notion"></p>
             <ul id="m-goals"></ul>
             <p class="best" id="m-best"></p>
-            <button id="play" class="btn btn-green big" data-i18n="play.go"></button>
+            <div class="row">
+              <button id="play" class="btn btn-green big" data-i18n="play.go"></button>
+              <button id="play-army" class="btn btn-gold"></button>
+            </div>
           </section>
           <button id="daily" class="frame">
             <i data-icon="star" data-scale="3"></i>
@@ -160,25 +163,10 @@
           </section>
         </div>
 
-        <div class="pane" id="pane-squad" role="tabpanel" hidden>
-          <section class="card frame">
-            <h2 data-i18n="up.title"></h2>
-            <ul id="up-list" class="list"></ul>
-            <p class="tiny" data-i18n="up.note"></p>
-          </section>
-          <section class="card frame">
-            <h2 data-i18n="unit.title"></h2>
-            <p class="eyebrow" id="sq-camp"></p>
-            <div id="sq-grid"></div>
-            <div id="sq-detail" class="note"></div>
-          </section>
-        </div>
-
         <nav id="tabs" role="tablist" data-i18n-label="nav.label">
           <button id="tab-play" role="tab"><i data-icon="swords"></i><span data-i18n="nav.play"></span></button>
           <button id="tab-campaign" role="tab"><i data-icon="castle"></i><span data-i18n="nav.campaign"></span></button>
           <button id="tab-world" role="tab"><i data-icon="globe"></i><span data-i18n="nav.world"></span></button>
-          <button id="tab-squad" role="tab"><i data-icon="helmet"></i><span data-i18n="nav.squad"></span></button>
         </nav>
       </div>
     </main>
@@ -207,6 +195,17 @@
           <p class="tiny" data-i18n="world.loreNote"></p>
         </div>
         <button id="lore-ok" class="btn btn-green" data-i18n="common.close"></button>
+      </div>
+    </div>
+    <div id="army" class="modal" hidden>
+      <div class="box">
+        <div class="ribbon"><span id="army-title"></span></div>
+        <div class="panel">
+          <p class="purse"><i data-icon="coin"></i><b id="army-purse"></b></p>
+          <ul id="army-list" class="list"></ul>
+          <p class="tiny" id="army-note"></p>
+        </div>
+        <button id="army-ok" class="btn btn-green" data-i18n="common.close"></button>
       </div>
     </div>
     <div id="settings" class="modal" hidden>
