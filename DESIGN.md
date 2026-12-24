@@ -300,3 +300,10 @@ Trois parties par ligne : c'est un ordre de grandeur. Le bot ne balaie pas et ne
 
 - **Trois pauses stratégiques par bataille** (`MAX_PLANS`). Une pause n'est décomptée qu'au premier chemin tracé : regarder la carte, prendre un appel ou se retirer reste toujours possible. Effacer un flux aussi.
 - **Monde** : plus grand (133 régions), six âges de dix tours, unités qui se modernisent, trêves et alliances. Règles et mesures : docs/WORLD_CAMPAIGN.md. Les unités de chaque âge se voient toutes ensemble dans `dev/units.html`.
+
+## Monde : fluidité et lecture sur téléphone (retour de jeu du 24 déc. 2026)
+
+- **Lag.** La carte redessinait ses 133 régions à chaque image, soit environ 960 tracés, même hors de l'écran. Elle est gardée en calques : une quarantaine de tracés au repos, 90 en glissant. Sans rien qui bouge, on ne dessine que vingt images par seconde.
+- **Mesure** (navigateur de test, processeur ralenti 4 fois, 390 × 780, partie au tour 29) : au repos 25 → 56 images par seconde, en glissant 20 → 41, en zoomant 22 → 54. Un vrai téléphone n'a pas été mesuré.
+- **Lecture.** Les bâtiments passaient sur les chiffres des voisines. Les comptes passent maintenant au-dessus de tout, se décalent pour ne pas se couvrir, et gardent la même taille à l'écran quel que soit le zoom (17 pixels de haut, contre 14). La vue de départ est un quart plus proche. De loin, un seul total par peuple. Un château marque la région d'origine d'un peuple.
+- Boutons + et − aussi sur téléphone ; textes des panneaux agrandis d'environ 10 %.

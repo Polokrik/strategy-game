@@ -12,7 +12,7 @@ import { $, type ResultSpec, ask, btn, chip, el, fmtTime, label, segmented, toas
 import { battleFor, contextOf, defenseContext } from "./battle";
 import { AGES, START_YEAR, ageAt, formatYear, stepAt, turnsBetween } from "./calendar";
 import { GIFT, MAX_PACTS, TRUCE_TURNS, answer, bond, bound, breakPact, canTalk, gift, moodOf, pactsOf, propose, refusalOf, supportOf, touching } from "./diplomacy";
-import { PULSE_TIME, type WorldOrder, type WorldPulse, WORLD_MARGIN, drawWorld, regionAt, sizeOfTheatre, toneOf } from "./render";
+import { PULSE_TIME, type WorldOrder, type WorldPulse, WORLD_MARGIN, drawWorld, regionAt, sizeOfTheatre, toneOf, wakeWorld } from "./render";
 import {
   FOOT_DEFENSE,
   HORSE_SPARED,
@@ -83,10 +83,10 @@ const KEY_THEATRE = "conquete.monde.theatre";
 const KEY_LESSON = "conquete.monde.geste";
 const THEATRE_IDS: readonly TheatreId[] = ["monde", "europe-ouest"];
 /** Grossissement, en pixels d'écran par unité de carte : celui d'une région confortable au doigt, et le plus fort. */
-const ZOOM_PLAY = 7;
-const ZOOM_MAX = 15;
+const ZOOM_PLAY = 8;
+const ZOOM_MAX = 18;
 /** Largeur de carte visible au début, sur un écran étroit. */
-const SPAN = 62;
+const SPAN = 50;
 const CRAFT_ICONS: Record<CraftId, IconName> = { fields: "wheat", council: "council" };
 /** Portrait de l'unité d'une lignée à un rang donné, aux couleurs du joueur. */
 const PORTRAITS: Record<LineId, (rank: number) => HTMLElement> = {
@@ -140,6 +140,11 @@ export function createWorldScreen(host: WorldHost) {
   let pulses: WorldPulse[] = [];
   let grown: { list: [RegionId, number][]; start: number } = { list: [], start: -9 };
   let now = 0;
+  /** change dès que la partie a pu changer : la carte ne refait ses calques et ses calculs qu'à ce moment-là */
+  let version = 0;
+  let reach: { version: number; targets: RegionId[]; lesson: [RegionId, RegionId] | null } = { version: -1, targets: [], lesson: null };
+  /** dernier coup de molette, en secondes : tant qu'elle tourne, la carte est en mouvement */
+  let wheeled = -9;
 
   const save = (): void => {
     if (world) store(KEYS[theatre], serialize(world));
@@ -217,6 +222,7 @@ export function createWorldScreen(host: WorldHost) {
   const givers = (): RegionId[] => (order ? order.from.filter((id) => !order!.off.has(id)) : []);
 
   function render(): void {
+    version++;
     const main = btn("wp-main");
     const second = btn("wp-auto");
     const end = btn("wp-end");
@@ -292,7 +298,7 @@ export function createWorldScreen(host: WorldHost) {
     if (order) return renderOrder(w);
     if (aim) return face(toneOf(w, w.player).fill, t("world.from", { name: regionName(aim) }), t("world.aim"), t("world.aimNote"));
     if (!selected) {
-      face(toneOf(w, w.player).fill, `${t("world.yours")} · ${ageName(ageAt(w.year))}`, t("world.choose"), t("world.chooseNote"));
+      face(toneOf(w, w.player).fill, `${t("world.yours")} · ${ageName(ageAt(w.year))}`, t("world.choose"), taught ? "" : t("world.chooseNote"));
       if (lands.length > 2) {
         second.hidden = false;
         label(second, t("world.reserves"), t(w.reserves ? "world.reservesOn" : "world.reservesOff"));
@@ -855,19 +861,23 @@ export function createWorldScreen(host: WorldHost) {
       if (playing) drift(dt);
       const free = playing && !w.raids.length && !w.offers.length;
       const plan = free ? draft() : null;
-      const targets = free && !plan ? targetsOf(w, w.player).filter((id) => muster(w, sourcesFor(w, w.player, id)) > 0) : [];
+      if (free && reach.version !== version) reach = { version, targets: targetsOf(w, w.player).filter((id) => muster(w, sourcesFor(w, w.player, id)) > 0), lesson: taught ? null : lesson(w) };
       drawWorld(ctx, preview ? base : viewOf(), map(), w, {
         selected: preview ? null : picking ? pick : (aim ?? selected),
-        attackable: targets,
+        attackable: free && !plan ? reach.targets : [],
         raid: playing ? (w.raids[0] ?? null) : null,
         moves: free ? moves : [],
         order: plan,
         pulses: preview ? [] : pulses,
         grown: preview ? { list: [], start: -9 } : grown,
-        lesson: free && !taught && !plan && !selected ? lesson(w) : null,
+        lesson: free && !taught && !plan && !selected ? reach.lesson : null,
         time,
+        version,
+        moving: !preview && ((fingers.size > 0 && gesture.moved) || time - wheeled < 0.15),
+        preview,
       });
     },
+    wake: wakeWorld,
     down(e: PointerEvent): void {
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (fingers.size === 1) {
@@ -926,6 +936,7 @@ export function createWorldScreen(host: WorldHost) {
       trail = null;
     },
     wheel(e: WheelEvent): void {
+      wheeled = now;
       setZoom(scaleNow() * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX, e.clientY);
     },
   };

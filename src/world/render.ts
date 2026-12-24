@@ -6,14 +6,13 @@ import { Terrain } from "../terrain";
 import { FACTION, FONT_BODY, GOLD, INK, OWNER, type Tone, UNCLAIMED } from "../theme";
 import { bond } from "./diplomacy";
 import { type Move, baseCapacity, capacityOf, routeOf, spareOf } from "./rules";
-import { type Biome, REGIONS, type Raid, type RegionId, type SocietyId, type Theatre, type WorldState, regionName } from "./state";
+import { type Biome, REGIONS, type Raid, type RegionId, type SocietyId, type Theatre, type WorldState, regionName, regionsOf } from "./state";
 
 /** Marge autour du théâtre, en unités monde. */
 export const WORLD_MARGIN = 4;
 export const sizeOfTheatre = (th: Theatre): { w: number; h: number } => ({ w: th.width + 2 * WORLD_MARGIN, h: th.height + 2 * WORLD_MARGIN });
 
 const RES = 3;
-const PX = 1 / RES;
 
 /** Le relief, à grands traits : de la géographie physique, aucune donnée sur les sociétés. */
 const RELIEF: Record<RegionId, readonly DecorKind[]> = {
@@ -115,6 +114,12 @@ export interface WorldScene {
   /** geste montré au débutant : d'une région vers une autre */
   lesson: readonly [RegionId, RegionId] | null;
   time: number;
+  /** change à chaque fois que la partie a pu changer : les calques ne sont comparés qu'à ce moment-là */
+  version: number;
+  /** la carte bouge sous le doigt : on déplace les calques au lieu de les repeindre */
+  moving: boolean;
+  /** simple aperçu dans le menu : pas de chiffres en vue éloignée */
+  preview: boolean;
 }
 export const PULSE_TIME = 1.6;
 
@@ -226,49 +231,293 @@ function drawPulse(ctx: CanvasRenderingContext2D, th: Theatre, p: WorldPulse, ti
   ctx.globalAlpha = 1;
 }
 
-/** Sous ce grossissement (pixels d'écran par unité), on ne montre que les couleurs : les chiffres seraient illisibles. */
-const DETAIL_TROOPS = 2.6;
-const DETAIL_NAMES = 8;
+/* ---------- bâtiments et comptes ---------- */
 
-export function drawWorld(ctx: CanvasRenderingContext2D, view: View, th: Theatre, w: WorldState | null, scene: WorldScene): void {
-  const px = view.scale * PX;
-  const detail = view.scale / pixelRatio();
-  // les cartouches grossissent quand on s'éloigne, pour rester lisibles
-  const size = Math.min(1.45, Math.max(0.85, 6 / detail));
-  drawSea(ctx, view, px, scene.time);
+/** Grossissements (pixels d'écran par unité) : en dessous du premier, un seul total par peuple ; puis les comptes ; puis les bâtiments ; puis les noms. */
+const DETAIL_TROOPS = 3.2;
+const DETAIL_BUILDINGS = 4.4;
+const DETAIL_NAMES = 10;
+/** Taille des cartouches : la même à l'écran quel que soit le grossissement, soit des chiffres hauts de 17 pixels. */
+const sizeAt = (detail: number): number => Math.max(0.9, 7.4 / detail);
+
+interface Token {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  tone: Tone | null;
+  /** toutes ses troupes se reposent : le cartouche est grisé, inutile d'essayer de la faire marcher */
+  tired?: boolean;
+  /** cerne d'un peuple qui a un accord avec le joueur */
+  pact?: string;
+  /** part de la capacité occupée, pour les régions du joueur */
+  full?: number;
+}
+
+const widthOf = (label: string, size: number, least: number): number => Math.max(digitsWidth(label, 0.33 * size) + 1.6 * size, least * size);
+
+function drawToken(ctx: CanvasRenderingContext2D, k: Token, size: number): void {
+  const left = k.x - k.w / 2;
+  if (k.pact) plate(ctx, left - 0.55 * size, k.y - 0.55 * size, k.w + 1.1 * size, k.h + 1.1 * size, k.pact, INK, 0.3 * size);
+  plate(ctx, left, k.y, k.w, k.h, k.tired ? "#6d7690" : k.tone ? k.tone.dark : "#f6f1df", k.tone ? INK : "#6b6350", 0.3 * size);
+  drawDigits(ctx, k.label, k.x, k.y + 1.8 * size, k.tone ? "#fff" : "#3d3a30", 0.33 * size);
+  if (k.full === undefined) return;
+  // la jauge dit combien la région peut encore nourrir ; rouge, elle déborde et ses troupes fondent
+  const inner = k.w - 1.2 * size;
+  ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+  ctx.fillRect(k.x - inner / 2, k.y + 3.3 * size, inner, 0.6 * size);
+  ctx.fillStyle = k.full > 1 ? "#ff6b5c" : "#8fe36a";
+  ctx.fillRect(k.x - inner / 2, k.y + 3.3 * size, inner * Math.min(1, k.full), 0.6 * size);
+}
+
+/** Vue éloignée : un total par peuple, posé sur sa région la plus centrale. */
+function totals(w: WorldState, size: number): Token[] {
+  const placed: Token[] = [];
+  const peoples = [w.player, ...w.rivals].map((s) => ({ s, ids: regionsOf(w, s) })).filter((p) => p.ids.length > 0);
+  peoples.sort((a, b) => Number(b.s === w.player) - Number(a.s === w.player) || b.ids.length - a.ids.length);
+  for (const { s, ids } of peoples) {
+    const mx = ids.reduce((n, id) => n + REGIONS[id].x, 0) / ids.length;
+    const my = ids.reduce((n, id) => n + REGIONS[id].y, 0) / ids.length;
+    const off = (id: RegionId): number => Math.hypot(REGIONS[id].x - mx, REGIONS[id].y - my);
+    const at = REGIONS[ids.reduce((a, b) => (off(b) < off(a) ? b : a))];
+    const label = String(ids.reduce((n, id) => n + w.troops[id], 0));
+    const k: Token = { x: at.x, y: at.y - 1.8 * size, w: widthOf(label, size, 5), h: 3.6 * size, label, tone: toneOf(w, s), pact: pactColor(w, s) };
+    if (placed.every((o) => overlap(k, o) <= 0)) placed.push(k);
+  }
+  return placed;
+}
+
+const pactColor = (w: WorldState, s: SocietyId | null): string | undefined => {
+  const pact = s && s !== w.player ? bond(w, w.player, s) : undefined;
+  return pact && (pact.kind === "ally" ? "#8fe36a" : "#ffffff");
+};
+/** Surface commune à deux cartouches. */
+const overlap = (a: Token, b: Token): number =>
+  Math.max(0, Math.min(a.x + a.w / 2, b.x + b.w / 2) - Math.max(a.x - a.w / 2, b.x - b.w / 2)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+/** Écarts essayés, dans l'ordre, quand un cartouche en gênerait un autre. */
+const NUDGES: readonly Point[] = [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, 2], [0, -2], [2, 0], [-2, 0]];
+
+/**
+ * Un compte par région, sans que deux se couvrent : les régions du joueur se servent d'abord, puis leurs voisines, puis les
+ * autres peuples. Un cartouche se décale dans sa région, et disparaît s'il n'y a vraiment pas la place (il revient en zoomant).
+ */
+export function placeTokens(th: Theatre, w: WorldState, size: number, buildings: boolean): Token[] {
+  const land = terrainOf(th);
+  const near = new Set(regionsOf(w, w.player).flatMap((id) => REGIONS[id].neighbors));
+  const rank = (id: RegionId): number => (w.owner[id] === w.player ? 0 : near.has(id) ? 1 : w.owner[id] ? 2 : 3);
+  const placed: Token[] = [];
+  const list = th.regions.map((r, plot) => ({ r, plot, rank: rank(r.id) })).sort((a, b) => a.rank - b.rank || a.r.y - b.r.y);
+  for (const { r, plot, rank: order } of list) {
+    const owner = w.owner[r.id];
+    const mine = owner === w.player;
+    const label = String(w.troops[r.id]);
+    const h = (mine ? 4.4 : 3.6) * size;
+    const k: Token = { x: r.x, y: 0, w: widthOf(label, size, mine ? 5 : 4.4), h, label, tone: owner ? toneOf(w, owner) : null, pact: pactColor(w, owner) };
+    if (mine) Object.assign(k, { tired: spareOf(w, r.id) < 1, full: w.troops[r.id] / capacityOf(w, r.id) });
+    const top = buildings ? r.y + 0.5 : r.y - h / 2;
+    let best: { x: number; y: number; cost: number } | null = null;
+    for (const [dx, dy] of NUDGES) {
+      const at = { x: r.x + dx * 1.3 * size, y: top + dy * 1.3 * size };
+      if ((dx || dy) && land.plotAt(at.x, at.y + h / 2) !== plot) continue;
+      const cost = placed.reduce((n, o) => n + overlap({ ...k, ...at }, o), 0);
+      if (!best || cost < best.cost - 0.01) best = { ...at, cost };
+      if (cost === 0) break;
+    }
+    // un léger chevauchement se lit encore ; au-delà, seules les régions du joueur et leurs voisines restent affichées de près
+    if (best!.cost > k.w * k.h * (buildings && order < 2 ? 0.3 : 0.06)) continue;
+    placed.push({ ...k, x: best!.x, y: best!.y });
+  }
+  return placed.sort((a, b) => a.y - b.y);
+}
+
+function drawBuildings(ctx: CanvasRenderingContext2D, th: Theatre, w: WorldState | null, frame: number, seen: (x: number, y: number) => boolean): void {
+  for (const r of rowsOf(th)) {
+    if (!seen(r.x, r.y)) continue;
+    const owner = w ? w.owner[r.id] : null;
+    // un château marque la région d'origine d'un peuple ; ailleurs, un bourg là où la terre nourrit beaucoup de monde
+    const level = owner === r.id ? 3 : baseCapacity(r.id) >= 72 ? 2 : 1;
+    blit(ctx, building(level, w && owner ? toneOf(w, owner) : null, frame), r.x, r.y + 0.8, level === 1 ? 0.27 : 0.23);
+  }
+}
+const rows = new Map<string, Theatre["regions"][number][]>();
+function rowsOf(th: Theatre): Theatre["regions"][number][] {
+  let list = rows.get(th.id);
+  if (!list) rows.set(th.id, (list = [...th.regions].sort((a, b) => a.y - b.y)));
+  return list;
+}
+
+/** Traversées : un pointillé blanc, seulement sur l'eau. Calculé une fois par théâtre. */
+const wakes = new Map<string, Point[]>();
+function wakesOf(th: Theatre): Point[] {
+  let dots = wakes.get(th.id);
+  if (dots) return dots;
+  dots = [];
+  for (const link of th.seaLinks)
+    for (const [[ax, ay], [bx, by]] of linesOf(th, link)) {
+      const len = Math.hypot(bx - ax, by - ay);
+      for (let d = 0; d < len; d += 1.8) {
+        const [x, y] = [ax + ((bx - ax) * d) / len, ay + ((by - ay) * d) / len];
+        if (terrainOf(th).plotAt(x, y) < 0) dots.push([x, y]);
+      }
+    }
+  wakes.set(th.id, dots);
+  return dots;
+}
+
+function drawName(ctx: CanvasRenderingContext2D, id: RegionId, y: number, font: number): void {
+  ctx.font = `700 ${font}px ${FONT_BODY}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = font * 0.4;
+  ctx.strokeStyle = "#fff";
+  ctx.strokeText(regionName(id), REGIONS[id].x, y);
+  ctx.fillStyle = INK;
+  ctx.fillText(regionName(id), REGIONS[id].x, y);
+}
+
+/* ---------- calques ---------- */
+
+/**
+ * Redessiner la planète à chaque image faisait ramer les téléphones. Elle est donc gardée dans deux calques :
+ * - le sol (mer, écume, terres) de tout le théâtre, à la taille du pixel art, donc petit : glisser et zoomer ne le repeignent
+ *   jamais, seules le font les conquêtes et, quelques fois par seconde, les vagues ;
+ * - les bâtiments et les comptes, à la taille de l'écran avec un débord : repeints si la partie ou le grossissement change, ou
+ *   si le bord approche.
+ * Entre les deux, les contours et les flèches se dessinent à chaque image.
+ */
+interface Layer {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  /** la vue avec laquelle il est peint */
+  view: View;
+  key: string;
+  /** battement de l'animation au moment où il est peint */
+  beat: number;
+}
+type Paint = (g: CanvasRenderingContext2D, v: View) => void;
+/** Animations lentes (vagues, drapeaux) : battements par seconde. */
+const BEATS = 2.4;
+/** Mer peinte autour du théâtre, en unités : de quoi remplir l'écran sous les panneaux. */
+const SHORE = 40;
+let ground: Layer | null = null;
+let signs: Layer | null = null;
+
+function layerOf(old: Layer | null, view: View, alpha: boolean): Layer {
+  if (old && old.canvas.width === view.w && old.canvas.height === view.h) return old;
+  const canvas = old?.canvas ?? document.createElement("canvas");
+  [canvas.width, canvas.height] = [view.w, view.h];
+  return { canvas, ctx: old?.ctx ?? canvas.getContext("2d", { alpha })!, view, key: "", beat: 0 };
+}
+
+function layGround(ctx: CanvasRenderingContext2D, view: View, th: Theatre, key: string, beat: number, moving: boolean, paint: Paint): void {
+  const size = sizeOfTheatre(th);
+  const v: View = { w: Math.ceil((size.w + 2 * SHORE) * RES), h: Math.ceil((size.h + 2 * SHORE) * RES), scale: RES, offX: SHORE * RES, offY: SHORE * RES };
+  const l = (ground = layerOf(ground, v, false));
+  if (l.key !== key || (l.beat !== beat && !moving)) {
+    [l.key, l.beat, l.view] = [key, beat, v];
+    paint(l.ctx, v);
+  }
+  const k = view.scale / RES;
+  const [x, y] = [Math.round(view.offX - v.offX * k), Math.round(view.offY - v.offY * k)];
+  // carte vue de loin : la mer continue au-delà du calque
+  if (x > 0 || y > 0 || x + v.w * k < view.w || y + v.h * k < view.h) drawSea(ctx, view, k, l.beat / BEATS, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(l.canvas, x, y, v.w * k, v.h * k);
+}
+
+/** Débord autour de l'écran, en pixels, et part de ce débord reportée du côté où la carte avance. */
+const PAD = 160;
+const LEAD = 110;
+function laySigns(ctx: CanvasRenderingContext2D, view: View, key: string, beat: number, moving: boolean, paint: Paint): void {
+  const [w, h] = [view.w + 2 * PAD, view.h + 2 * PAD];
+  const l = (signs = layerOf(signs, { ...view, w, h }, true));
+  const place = (): { k: number; x: number; y: number } => {
+    const k = view.scale / l.view.scale;
+    return { k, x: Math.round(view.offX - l.view.offX * k), y: Math.round(view.offY - l.view.offY * k) };
+  };
+  let at = place();
+  const covers = at.x <= 0 && at.y <= 0 && at.x + w * at.k >= view.w && at.y + h * at.k >= view.h;
+  const steady = moving ? at.k > 0.7 && at.k < 1.4 : at.k === 1 && l.beat === beat;
+  if (l.key !== key || !covers || !steady) {
+    // en glissant, on prend de l'avance du côté qui va se découvrir
+    const lead = (d: number): number => (l.key && moving ? Math.sign(Math.round(d / 8)) * LEAD : 0);
+    [l.key, l.beat, l.view] = [key, beat, { w, h, scale: view.scale, offX: view.offX + PAD + lead(at.x + PAD), offY: view.offY + PAD + lead(at.y + PAD) }];
+    l.ctx.clearRect(0, 0, w, h);
+    paint(l.ctx, l.view);
+    at = place();
+  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(l.canvas, at.x, at.y, w * at.k, h * at.k);
+}
+
+/** Repère du théâtre : une unité vaut une unité de carte. */
+function enter(ctx: CanvasRenderingContext2D, view: View): void {
   ctx.save();
   ctx.translate(view.offX, view.offY);
   ctx.scale(view.scale, view.scale);
   ctx.translate(WORLD_MARGIN, WORLD_MARGIN);
   ctx.lineJoin = "round";
+}
+/** Ce qui tombe dans une vue, à `margin` unités près. */
+const within = (v: View, margin = 12) => (x: number, y: number): boolean => {
+  const [sx, sy] = [(x + WORLD_MARGIN) * v.scale + v.offX, (y + WORLD_MARGIN) * v.scale + v.offY];
+  const m = margin * v.scale;
+  return sx > -m && sy > -m && sx < v.w + m && sy < v.h + m;
+};
 
+/** L'état dont dépendent les calques, résumé ; refait seulement quand la partie a pu changer. */
+let known: { th: Theatre; w: WorldState | null; version: number; owners: string; counts: string } | null = null;
+let tokens: { key: string; list: Token[] } = { key: "", list: [] };
+/** Dernière image vraiment dessinée : sans rien qui bouge, on n'en refait que vingt par seconde (batterie et chauffe). */
+let shown: { time: number; view: View; version: number; selected: RegionId | null } | null = null;
+const CALM = 1 / 20;
+
+/** À appeler quand la toile a été effacée ou utilisée par un autre écran. */
+export const wakeWorld = (): void => void (shown = null);
+
+export function drawWorld(ctx: CanvasRenderingContext2D, view: View, th: Theatre, w: WorldState | null, scene: WorldScene): void {
+  const time = scene.time;
+  const rise = (time - scene.grown.start) / PULSE_TIME;
   const t = terrainOf(th);
-  t.update(
-    th.regions.map((r) => (w ? w.owner[r.id] : null) ?? `-${r.biome ?? ""}`),
-    (o) => {
-      const key = String(o);
-      if (w && !key.startsWith("-")) return toneOf(w, key);
-      return key.length > 1 ? BIOME[key.slice(1) as Biome].tone : UNCLAIMED;
-    },
-    scene.time,
-  );
-  t.draw(ctx, scene.time);
+  const same = known !== null && known.th === th && known.w === w && known.version === scene.version;
+  if (!same) {
+    const owners = th.regions.map((r) => (w ? w.owner[r.id] : null) ?? `-${r.biome ?? ""}`);
+    t.update(
+      owners,
+      (o) => {
+        const key = String(o);
+        if (w && !key.startsWith("-")) return toneOf(w, key);
+        return key.length > 1 ? BIOME[key.slice(1) as Biome].tone : UNCLAIMED;
+      },
+      time,
+    );
+    const counts = w ? th.regions.map((r) => `${w.troops[r.id]}${w.owner[r.id] === w.player ? `/${capacityOf(w, r.id)}${spareOf(w, r.id) < 1 ? "z" : ""}` : (pactColor(w, w.owner[r.id]) ?? "")}`).join() : "";
+    known = { th, w, version: scene.version, owners: `${th.id}|${w?.player}|${owners.join()}`, counts };
+  }
+  const calm = same && !scene.moving && !scene.order && !scene.raid && !scene.lesson && scene.pulses.length === 0 && !(rise >= 0 && rise < 1);
+  if (calm && shown && time - shown.time < CALM && shown.selected === scene.selected && shown.version === scene.version && shown.view.scale === view.scale && shown.view.offX === view.offX && shown.view.offY === view.offY && shown.view.w === view.w && shown.view.h === view.h) return;
+  shown = { time, view, version: scene.version, selected: scene.selected };
 
-  // traversées : un pointillé blanc, seulement sur l'eau
-  ctx.fillStyle = "#fff";
-  for (const link of th.seaLinks)
-    for (const pts of linesOf(th, link)) {
-      const [[ax, ay], [bx, by]] = pts;
-      const len = Math.hypot(bx - ax, by - ay);
-      for (let d = 0; d < len; d += 1.8) {
-        const x = ax + ((bx - ax) * d) / len;
-        const y = ay + ((by - ay) * d) / len;
-        if (t.plotAt(x, y) < 0) ctx.fillRect(x, y, PX * 2, PX * 2);
-      }
-    }
+  const px = view.scale / RES;
+  const detail = view.scale / pixelRatio();
+  const size = sizeAt(detail);
+  const beat = Math.floor(time * BEATS);
+  layGround(ctx, view, th, known!.owners, beat, scene.moving, (g, v) => {
+    drawSea(g, v, 1, beat / BEATS, 3, 380);
+    enter(g, v);
+    t.drawLand(g, beat / BEATS);
+    g.fillStyle = "#fff";
+    for (const [x, y] of wakesOf(th)) g.fillRect(x, y, 2 / RES, 2 / RES);
+    g.restore();
+  });
 
-  ctx.globalAlpha = 0.72 + 0.28 * Math.sin(scene.time * 4);
-  for (const id of scene.attackable) t.outline(ctx, plotOf(th, id), GOLD, 2);
+  enter(ctx, view);
+  t.drawFloods(ctx, time);
+  ctx.globalAlpha = 0.72 + 0.28 * Math.sin(time * 4);
+  const seen = within(view, 30);
+  for (const id of scene.attackable) if (seen(REGIONS[id].x, REGIONS[id].y)) t.outline(ctx, plotOf(th, id), GOLD, 2);
   ctx.globalAlpha = 1;
   const order = scene.order;
   if (scene.selected) t.outline(ctx, plotOf(th, scene.selected), "#ffffff", 3);
@@ -282,74 +531,51 @@ export function drawWorld(ctx: CanvasRenderingContext2D, view: View, th: Theatre
       for (const id of order.from) arrow(ctx, linesOf(th, own ? routeOf(w, id, order.to) : [id, order.to]), color, 0.9);
     } else if (order?.at && order.from.length) {
       const last = REGIONS[order.from.at(-1)!];
-      column(ctx, [[[last.x, last.y], [order.at.x, order.at.y]]], "#ffffff", 1, scene.time);
+      column(ctx, [[[last.x, last.y], [order.at.x, order.at.y]]], "#ffffff", 1, time);
     }
   }
-
-  if (detail >= DETAIL_TROOPS)
-    for (const r of [...th.regions].sort((a, b) => a.y - b.y)) {
-      const owner = w ? w.owner[r.id] : null;
-      const tone = w && owner ? toneOf(w, owner) : null;
-      const cap = w ? capacityOf(w, r.id) : baseCapacity(r.id);
-      const level = !tone ? 1 : cap < 78 ? 1 : cap < 100 ? 2 : 3;
-      blit(ctx, building(level, tone, Math.floor(scene.time * 3)), r.x, r.y + 0.8, level === 3 ? 0.24 : 0.28);
-      if (!w) continue;
-      const mine = owner === w.player;
-      // une région dont toutes les troupes se reposent est grisée : inutile d'essayer de la faire marcher
-      const tired = mine && spareOf(w, r.id) < 1;
-      const label = String(w.troops[r.id]);
-      const width = Math.max(digitsWidth(label, 0.33 * size) + 1.6 * size, 5 * size);
-      const y = r.y + 1;
-      // un liseré clair autour du compte : ce peuple a un accord avec le joueur (vert pour un allié)
-      const pact = owner && !mine ? bond(w, w.player, owner) : undefined;
-      if (pact) plate(ctx, r.x - width / 2 - 0.55 * size, y - 0.55 * size, width + 1.1 * size, 4.7 * size, pact.kind === "ally" ? "#8fe36a" : "#ffffff", INK, 0.3 * size);
-      plate(ctx, r.x - width / 2, y, width, (mine ? 4.4 : 3.6) * size, tired ? "#6d7690" : tone ? tone.dark : "#f6f1df", tone ? INK : "#6b6350", 0.3 * size);
-      drawDigits(ctx, label, r.x, y + 1.8 * size, tone ? "#fff" : "#3d3a30", 0.33 * size);
-      if (!mine) continue;
-      // la jauge dit combien la région peut encore nourrir ; rouge, elle déborde et ses troupes fondent
-      const inner = width - 1.2 * size;
-      const full = w.troops[r.id] / cap;
-      ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
-      ctx.fillRect(r.x - inner / 2, y + 3.3 * size, inner, 0.6 * size);
-      ctx.fillStyle = full > 1 ? "#ff6b5c" : "#8fe36a";
-      ctx.fillRect(r.x - inner / 2, y + 3.3 * size, inner * Math.min(1, full), 0.6 * size);
-    }
-
-  for (const p of scene.pulses) drawPulse(ctx, th, p, scene.time, size);
   if (scene.raid && w) {
     const tone = toneOf(w, scene.raid.attacker);
-    for (const [from] of scene.raid.forces) column(ctx, linesOf(th, [from, scene.raid.target]), tone.fill, 1, scene.time, size);
-    t.outline(ctx, plotOf(th, scene.raid.target), Math.floor(scene.time * 4) % 2 ? "#ff5a4a" : "#ffffff", 3);
+    for (const [from] of scene.raid.forces) column(ctx, linesOf(th, [from, scene.raid.target]), tone.fill, 1, time, size);
+    t.outline(ctx, plotOf(th, scene.raid.target), Math.floor(time * 4) % 2 ? "#ff5a4a" : "#ffffff", 3);
   }
-  const rise = (scene.time - scene.grown.start) / PULSE_TIME;
+  ctx.restore();
+
+  const buildings = detail >= DETAIL_BUILDINGS;
+  // les drapeaux battent en décalé des vagues : jamais deux calques à repeindre sur la même image
+  const flags = Math.floor(time * BEATS + 0.5);
+  laySigns(ctx, view, `${known!.owners}|${known!.counts}|${buildings}|${scene.preview}`, buildings ? flags : 0, scene.moving, (g, v) => {
+    enter(g, v);
+    const visible = within(v);
+    if (buildings) drawBuildings(g, th, w, flags, visible);
+    // les noms passent sous les comptes : un chiffre caché coûte une bataille
+    if (detail >= DETAIL_NAMES) for (const r of th.regions) if (visible(r.x, r.y)) drawName(g, r.id, r.y - 6.2, 13 / detail);
+    if (w && (detail >= DETAIL_TROOPS || !scene.preview)) {
+      const key = `${known!.owners}|${known!.counts}|${size}`;
+      if (tokens.key !== key) tokens = { key, list: detail >= DETAIL_TROOPS ? placeTokens(th, w, size, buildings) : totals(w, size) };
+      for (const k of tokens.list) if (visible(k.x, k.y)) drawToken(g, k, size);
+    }
+    g.restore();
+  });
+
+  enter(ctx, view);
+  for (const p of scene.pulses) drawPulse(ctx, th, p, time, size);
   if (rise >= 0 && rise < 1 && detail >= DETAIL_TROOPS) {
     ctx.globalAlpha = Math.min(1, (1 - rise) * 2.5);
-    for (const [id, n] of scene.grown.list) drawDigits(ctx, n > 0 ? `+${n}` : String(n), REGIONS[id].x, REGIONS[id].y - 3 - 4 * rise, n > 0 ? "#b6ff8a" : "#ff8a7a", 0.38 * size, INK);
+    for (const [id, n] of scene.grown.list) if (seen(REGIONS[id].x, REGIONS[id].y)) drawDigits(ctx, n > 0 ? `+${n}` : String(n), REGIONS[id].x, REGIONS[id].y - 3 - 4 * rise, n > 0 ? "#b6ff8a" : "#ff8a7a", 0.36 * size, INK);
     ctx.globalAlpha = 1;
   }
 
-  // les noms passent au-dessus de tout le reste
-  for (const r of th.regions) {
-    const chosen = r.id === scene.selected || r.id === order?.to;
-    if (!chosen && detail < DETAIL_NAMES) continue;
-    if (order?.text && r.id === order.to) continue;
-    const font = Math.min(2.6, Math.max(1.5, 12 / detail));
-    ctx.font = `700 ${font}px ${FONT_BODY}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.lineWidth = font * 0.4;
-    ctx.strokeStyle = "#fff";
-    ctx.strokeText(regionName(r.id), r.x, r.y - 5);
-    ctx.fillStyle = INK;
-    ctx.fillText(regionName(r.id), r.x, r.y - 5);
-  }
-  if (order?.to && order.text) tag(ctx, order.text, REGIONS[order.to].x, REGIONS[order.to].y - 6.5, size * 1.2, "#ffffff", w?.owner[order.to] === w?.player ? "#2f8558" : order.good ? "#c67a00" : "#b3261e");
+  // le nom de la région choisie passe au-dessus de tout le reste
+  const above = buildings ? 6.2 : 3.2 * size;
+  for (const id of new Set([scene.selected, order?.to])) if (id && !(order?.text && id === order.to)) drawName(ctx, id, REGIONS[id].y - above, 16 / detail);
+  if (order?.to && order.text) tag(ctx, order.text, REGIONS[order.to].x, REGIONS[order.to].y - above - 0.8 * size, size * 1.2, "#ffffff", w?.owner[order.to] === w?.player ? "#2f8558" : order.good ? "#c67a00" : "#b3261e");
   if (scene.lesson) {
     const [a, b] = scene.lesson.map((id) => REGIONS[id]);
-    const k = (scene.time % 2.4) / 2.4;
+    const k = (time % 2.4) / 2.4;
     const f = Math.min(1, Math.max(0, (k - 0.2) / 0.5));
     blit(ctx, hand(), a.x + (b.x - a.x) * f + 1.6, a.y + (b.y - a.y) * f + (k > 0.12 && k < 0.8 ? 7 : 8), 3.2 / detail);
   }
   ctx.restore();
-  drawGulls(ctx, view, px, scene.time);
+  drawGulls(ctx, view, px, time);
 }

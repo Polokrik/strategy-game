@@ -248,7 +248,7 @@ h2 {
 .chip {
   padding: 3px 8px 4px;
   background: var(--paper-2);
-  font-size: 0.82rem;
+  font-size: 0.9rem;
   font-weight: 600;
   line-height: 1.15;
 }
@@ -548,7 +548,10 @@ h2 {
 }
 .sheet .note {
   margin: 7px 2px 8px;
-  font-size: 0.86rem;
+  font-size: 0.96rem;
+}
+.sheet .note:empty {
+  display: none;
 }
 .sheet .btn {
   font-size: 1.1rem;
@@ -597,7 +600,7 @@ h2 {
   margin-bottom: 8px;
   padding: 6px 9px;
   background: var(--paper-2);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   line-height: 1.35;
   text-align: left;
   color: var(--ink-soft);
@@ -1273,7 +1276,7 @@ li:has(.locked) .mini {
     display: none;
   }
   .sheet .note {
-    font-size: 0.8rem;
+    font-size: 0.9rem;
     margin-block: 5px;
   }
 }
@@ -1410,10 +1413,13 @@ button.chip.pick[aria-pressed="false"] {
 .chips:empty {
   display: none;
 }
-/* au doigt, on pince pour zoomer : ces boutons prendraient une ligne entière sur un téléphone */
+/* au doigt, on pince pour zoomer ; les boutons restent, sous le bandeau, pour qui tient son téléphone d'une main */
 @media (pointer: coarse) {
-  #world-minus,
-  #world-plus {
-    display: none;
+  #world-hud .zoom {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    flex-direction: column-reverse;
+    margin-top: 6px;
   }
 }

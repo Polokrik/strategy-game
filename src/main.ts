@@ -88,6 +88,7 @@ function layout(): void {
   const areaH = Math.max(80, window.innerHeight - top - bottom) * dpr;
   const scale = Math.min(areaW / land.w, areaH / land.h);
   room = { w: areaW / dpr, h: areaH / dpr };
+  world.wake();
   view = {
     w,
     h,

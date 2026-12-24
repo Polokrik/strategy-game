@@ -56,8 +56,8 @@ export interface SeaView {
   offY: number;
 }
 
-/** Remplit l'écran de mer. `px` : taille d'un pixel d'art à l'écran ; la grille s'aligne sur celle des terres. */
-export function drawSea(ctx: CanvasRenderingContext2D, v: SeaView, px: number, time: number, life = true): void {
+/** Remplit l'écran de mer. `px` : taille d'un pixel d'art à l'écran ; la grille s'aligne sur celle des terres. `ships` : nombre de nefs, `lap` : durée d'une traversée. */
+export function drawSea(ctx: CanvasRenderingContext2D, v: SeaView, px: number, time: number, ships = 1, lap = 95): void {
   tiles ??= build();
   ctx.imageSmoothingEnabled = false;
   const pattern = ctx.createPattern(tiles[Math.floor(time * 2.4) % FRAMES], "repeat")!;
@@ -67,12 +67,11 @@ export function drawSea(ctx: CanvasRenderingContext2D, v: SeaView, px: number, t
   pattern.setTransform(new DOMMatrix([size, 0, 0, size, v.offX - drift, v.offY]));
   ctx.fillStyle = pattern;
   ctx.fillRect(0, 0, v.w, v.h);
-  if (life) drawLife(ctx, v, size, time);
+  for (let k = 0; k < ships; k++) drawShip(ctx, v, size, time + (k * lap) / ships + k * 7 * lap, lap);
 }
 
-/** Une nef et quelques mouettes traversent l'écran, loin de toute règle du jeu. */
-function drawLife(ctx: CanvasRenderingContext2D, v: SeaView, px: number, time: number): void {
-  const lap = 95;
+/** Une nef traverse l'écran, loin de toute règle du jeu. */
+function drawShip(ctx: CanvasRenderingContext2D, v: SeaView, px: number, time: number, lap: number): void {
   const t = (time % lap) / lap;
   const row = Math.floor(time / lap);
   const y = v.h * (0.12 + hash2(row, 1, 8) * 0.76) + Math.round(Math.sin(time * 1.4)) * px;

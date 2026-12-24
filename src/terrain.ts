@@ -458,14 +458,31 @@ export class Terrain {
 
   /** Dessine le terrain dans le repère du monde (le contexte est déjà à l'échelle). `time` en secondes. */
   draw(ctx: CanvasRenderingContext2D, time: number): void {
-    const k = 1 / this.res;
+    this.drawLand(ctx, time);
+    this.drawFloods(ctx, time);
+  }
+
+  /** Repère des pixels d'art, dans celui du monde. */
+  private enter(ctx: CanvasRenderingContext2D): void {
     ctx.save();
     ctx.translate(-this.pad, -this.pad);
-    ctx.scale(k, k);
+    ctx.scale(1 / this.res, 1 / this.res);
     ctx.imageSmoothingEnabled = false;
+  }
+
+  /** L'écume et le sol : ne changent qu'avec le temps qui passe et les conquêtes, donc un écran peut les garder en calque. */
+  drawLand(ctx: CanvasRenderingContext2D, time: number): void {
+    this.enter(ctx);
     ctx.drawImage(this.foam[Math.floor(time * 2.2) % FOAM_FRAMES], 0, 0);
     ctx.drawImage(this.canvas, 0, 0);
+    ctx.restore();
+  }
+
+  /** Les vagues de capture en cours ; renvoie faux s'il n'y en a pas. */
+  drawFloods(ctx: CanvasRenderingContext2D, time: number): boolean {
     this.floods = this.floods.filter((f) => time - f.start < FLOOD_SECONDS);
+    if (this.floods.length === 0) return false;
+    this.enter(ctx);
     for (const f of this.floods) {
       const t = (time - f.start) / FLOOD_SECONDS;
       const r = f.reach * (1 - (1 - t) * (1 - t));
@@ -478,6 +495,7 @@ export class Terrain {
       ctx.restore();
     }
     ctx.restore();
+    return true;
   }
 
   /** Parcelle sous un point du monde, ou -1 en mer. */
