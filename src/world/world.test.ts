@@ -41,6 +41,7 @@ import {
   settleRaid,
   winChance,
 } from "./rules";
+import { dotAt, stepOf } from "./markers";
 import { battleFor, contextOf, defenseContext, foeHandicap, startingForces } from "./battle";
 import { CONTINENTS, type Forces, REGIONS, type RegionId, THEATRES, type WorldState, regionsOf, societies, troopsOf } from "./state";
 
@@ -608,5 +609,20 @@ describe("batailles du monde", () => {
     const s = battleFor(contextOf(w, "val-de-loire", 40)).build();
     expect(s.kits?.[1]).toEqual({ foot: 3, horse: 4, siege: 2 });
     expect(s.speedMul[1]).toBeGreaterThan(s.speedMul[2]);
+  });
+});
+
+describe("échelle des repères de la carte", () => {
+  it("grossit par petits paliers, sans jamais reculer quand on zoome", () => {
+    let last = 0;
+    for (let detail = 1; detail <= 18; detail *= 1.01) {
+      const step = stepOf(detail);
+      expect(step).toBeLessThanOrEqual(detail * 1.0001);
+      expect(detail / step).toBeLessThan(1.1);
+      const dot = dotAt(step);
+      expect(dot).toBeGreaterThanOrEqual(last);
+      if (last) expect(dot - last).toBeLessThanOrEqual(0.25);
+      last = dot;
+    }
   });
 });

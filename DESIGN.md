@@ -307,3 +307,10 @@ Trois parties par ligne : c'est un ordre de grandeur. Le bot ne balaie pas et ne
 - **Mesure** (navigateur de test, processeur ralenti 4 fois, 390 × 780, partie au tour 29) : au repos 25 → 56 images par seconde, en glissant 20 → 41, en zoomant 22 → 54. Un vrai téléphone n'a pas été mesuré.
 - **Lecture.** Les bâtiments passaient sur les chiffres des voisines. Les comptes passent maintenant au-dessus de tout, se décalent pour ne pas se couvrir, et gardent la même taille à l'écran quel que soit le zoom (17 pixels de haut, contre 14). La vue de départ est un quart plus proche. De loin, un seul total par peuple. Un château marque la région d'origine d'un peuple.
 - Boutons + et − aussi sur téléphone ; textes des panneaux agrandis d'environ 10 %.
+
+### Un seul repère par région (retour suivant : « les maisons et les noms ne s'adaptent pas toujours »)
+
+- **Le défaut.** Trois échelles se contredisaient : maisons à l'échelle de la carte, chiffres de taille fixe, noms apparaissant tous d'un coup à un seuil. Pendant un pincement tout s'étirait, puis sautait au lâcher : 7 % des pixels de la carte changeaient, contre 0,3 % maintenant.
+- **La règle.** Maison, compte et nom forment un repère dont la taille, en pixels d'écran, dépend d'une seule valeur (`dotAt`). Il grossit par petits paliers quand on zoome ; la maison rapetisse un peu plus vite que le compte quand on s'éloigne.
+- **La place décide, pas un seuil.** À chaque palier, on pose d'abord les comptes (le joueur, puis ses voisines, puis les autres), ensuite les maisons qui ne couvrent aucun compte, ensuite les noms, sur une ou deux lignes, qui ne couvrent rien et tiennent dans leur région.
+- **Limite.** À zoom moyen, certaines régions serrées n'ont que leur compte. La région choisie montre toujours son compte et son nom.

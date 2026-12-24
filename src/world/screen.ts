@@ -12,7 +12,8 @@ import { $, type ResultSpec, ask, btn, chip, el, fmtTime, label, segmented, toas
 import { battleFor, contextOf, defenseContext } from "./battle";
 import { AGES, START_YEAR, ageAt, formatYear, stepAt, turnsBetween } from "./calendar";
 import { GIFT, MAX_PACTS, TRUCE_TURNS, answer, bond, bound, breakPact, canTalk, gift, moodOf, pactsOf, propose, refusalOf, supportOf, touching } from "./diplomacy";
-import { PULSE_TIME, type WorldOrder, type WorldPulse, WORLD_MARGIN, drawWorld, regionAt, sizeOfTheatre, toneOf, wakeWorld } from "./render";
+import { PULSE_TIME, type WorldOrder, type WorldPulse, WORLD_MARGIN, drawWorld, regionAt, sizeOfTheatre, wakeWorld } from "./render";
+import { toneOf } from "./tones";
 import {
   FOOT_DEFENSE,
   HORSE_SPARED,
@@ -86,7 +87,7 @@ const THEATRE_IDS: readonly TheatreId[] = ["monde", "europe-ouest"];
 const ZOOM_PLAY = 8;
 const ZOOM_MAX = 18;
 /** Largeur de carte visible au début, sur un écran étroit. */
-const SPAN = 50;
+const SPAN = 48;
 const CRAFT_ICONS: Record<CraftId, IconName> = { fields: "wheat", council: "council" };
 /** Portrait de l'unité d'une lignée à un rang donné, aux couleurs du joueur. */
 const PORTRAITS: Record<LineId, (rank: number) => HTMLElement> = {
@@ -143,6 +144,8 @@ export function createWorldScreen(host: WorldHost) {
   /** change dès que la partie a pu changer : la carte ne refait ses calques et ses calculs qu'à ce moment-là */
   let version = 0;
   let reach: { version: number; targets: RegionId[]; lesson: [RegionId, RegionId] | null } = { version: -1, targets: [], lesson: null };
+  /** grossissement visé par les boutons + et − : la vue y va en douceur */
+  let glide: number | null = null;
   /** dernier coup de molette, en secondes : tant qu'elle tourne, la carte est en mouvement */
   let wheeled = -9;
 
@@ -714,7 +717,7 @@ export function createWorldScreen(host: WorldHost) {
     world = worlds[theatre] = newWorld(pick);
     picking = false;
     selected = aim = order = null;
-    zoom = null;
+    zoom = glide = null;
     lookAt(pick);
     sfx("build");
     save();
@@ -726,8 +729,9 @@ export function createWorldScreen(host: WorldHost) {
     sent = Number((e.target as HTMLInputElement).value);
     render();
   });
-  $("world-plus").addEventListener("click", () => setZoom(scaleNow() * 1.35));
-  $("world-minus").addEventListener("click", () => setZoom(scaleNow() / 1.35));
+  const slide = (by: number): void => void (glide = Math.min(ZOOM_MAX, Math.max(fit(), (glide ?? scaleNow()) * by)));
+  $("world-plus").addEventListener("click", () => slide(1.35));
+  $("world-minus").addEventListener("click", () => slide(1 / 1.35));
   $("world-back").addEventListener("click", () => host.mode("menu"));
   $("world-lore").addEventListener("click", () => {
     if (!world || picking) return;
@@ -749,7 +753,7 @@ export function createWorldScreen(host: WorldHost) {
     picking = fresh || !saved();
     pick = selected = aim = order = trail = null;
     pulses = [];
-    zoom = null;
+    zoom = glide = null;
     const w = world;
     // au choix du départ, on ouvre sur l'Ancien Monde ; ensuite, sur la région la plus forte du joueur
     if (picking) center = { x: map().width * 0.56, y: map().height / 2 };
@@ -855,6 +859,13 @@ export function createWorldScreen(host: WorldHost) {
       const dt = Math.min(0.1, time - now);
       now = time;
       base = view;
+      const gliding = glide !== null && !preview;
+      if (glide !== null) {
+        const next = scaleNow() + (glide - scaleNow()) * Math.min(1, dt * 14);
+        const there = Math.abs(next / glide - 1) < 0.004;
+        setZoom(there ? glide : next);
+        if (there) glide = null;
+      }
       pulses = pulses.filter((p) => time - p.start < PULSE_TIME);
       const w = preview ? world : picking ? null : world;
       const playing = !preview && live() && w !== null;
@@ -873,12 +884,13 @@ export function createWorldScreen(host: WorldHost) {
         lesson: free && !taught && !plan && !selected ? reach.lesson : null,
         time,
         version,
-        moving: !preview && ((fingers.size > 0 && gesture.moved) || time - wheeled < 0.15),
+        moving: !preview && (gliding || (fingers.size > 0 && gesture.moved) || time - wheeled < 0.15),
         preview,
       });
     },
     wake: wakeWorld,
     down(e: PointerEvent): void {
+      glide = null;
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (fingers.size === 1) {
         gesture = { moved: false, spread: 0, zoom: scaleNow(), x: e.clientX, y: e.clientY };
@@ -937,6 +949,7 @@ export function createWorldScreen(host: WorldHost) {
     },
     wheel(e: WheelEvent): void {
       wheeled = now;
+      glide = null;
       setZoom(scaleNow() * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX, e.clientY);
     },
   };
