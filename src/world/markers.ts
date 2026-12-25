@@ -8,8 +8,13 @@ import { pactColor, toneOf } from "./tones";
 
 /**
  * Le repère d'une région : son compte, sa maison au-dessus, son nom au-dessus encore. Les trois ont la même échelle, mesurée en
- * pixels d'écran, et grossissent ensemble, doucement, quand on zoome. Ce qui s'affiche dépend de la place : à chaque
- * grossissement on pose d'abord les comptes, puis les maisons qui ne gênent aucun compte, puis les noms qui ne gênent rien.
+ * pixels d'écran, et grossissent ensemble, doucement, quand on zoome.
+ *
+ * On ne montre que ce qui sert au grossissement où l'on est (retour de jeu : « en vue globale, pas besoin de tout voir ») :
+ * - la planète : un total par peuple ;
+ * - le continent : le compte des régions du joueur et de celles qui le touchent, et le château de chaque peuple ;
+ * - la région : les maisons en plus ; puis, de tout près, les noms et le compte des terres lointaines.
+ * Un repère qui en gênerait un autre s'écarte, ou renonce.
  */
 export interface Marker {
   id: RegionId;
@@ -42,15 +47,20 @@ export interface Placement {
 
 /** Sous ce grossissement (pixels d'écran par unité), un seul total par peuple. */
 export const DETAIL_TROOPS = 3.2;
-/** Sous celui-ci, ni maisons ni noms : elles ne tiendraient qu'une fois sur dix, au hasard des côtes. */
-const DETAIL_HOUSES = 4;
+/** À partir de celui-ci, sapins et sommets ; puis les maisons ; puis le compte des terres qui ne touchent pas le joueur, et les noms. */
+export const DETAIL_DECOR = 5.6;
+const DETAIL_HOUSES = 6.2;
+const DETAIL_ALL = 10.5;
+const DETAIL_NAMES = 9.5;
+/** Au choix du départ, il n'y a pas de compte à lire : les noms viennent plus tôt. */
+const DETAIL_NAMES_PICK = 5;
 
-/** Le grossissement avance par paliers de 9 % : entre deux paliers la carte s'écarte, mais rien ne change de place ni de taille. */
+/** Les repères sont posés pour des paliers de 9 % : entre deux paliers la carte s'écarte, mais rien ne change de place. */
 const STEPS = 8;
-export const stepOf = (detail: number): number => 2 ** (Math.floor(Math.log2(detail) * STEPS + 1e-6) / STEPS);
+export const stepOf = (detail: number): number => 2 ** (Math.round(Math.log2(detail) * STEPS) / STEPS);
 export const dotAt = (step: number): number => Math.round(Math.min(3.5, Math.max(2.25, 1.9 + 0.09 * step)) * 4) / 4;
 /** Une maison suit la taille du compte et rapetisse un peu plus vite que lui quand on s'éloigne ; bourgs et châteaux ont des pixels plus fins. */
-const houseDot = (step: number, level: 1 | 2 | 3): number => dotAt(step) * Math.min(1, 0.6 + 0.12 * Math.max(0, step - 4)) * (level === 1 ? 0.75 : 0.6);
+const houseDot = (step: number, level: 1 | 2 | 3): number => dotAt(step) * Math.min(1, 0.66 + 0.09 * Math.max(0, step - 4)) * (level === 1 ? 0.75 : 0.6);
 /** La maison se tient derrière le compte, qui en cache le pas de porte ; et son drapeau peut frôler le compte du dessus. En pixels de maison. */
 const SINK = 4;
 const FLAG = 4;
@@ -139,13 +149,15 @@ export function placeMarkers(th: Theatre, w: WorldState | null, step: number, pl
   // le joueur se sert d'abord, puis ses voisines, puis les autres peuples ; à rang égal, un foyer passe avant
   const rank = (id: RegionId): number => (!w ? 0 : (w.owner[id] === w.player ? 0 : near.has(id) ? 2 : w.owner[id] ? 4 : 6) + (w.owner[id] === id ? 0 : 1));
   const order = th.regions.map((r, plot) => ({ r, plot, rank: rank(r.id) })).sort((a, b) => a.rank - b.rank || a.r.y - b.r.y);
+  const counted = (id: RegionId): boolean => step >= DETAIL_ALL || w!.owner[id] === w!.player || near.has(id);
   const at = (m: Marker): { x: number; y: number } => ({ x: REGIONS[m.id].x * step + m.dx, y: REGIONS[m.id].y * step + m.dy });
 
   const list: Marker[] = [];
   const counts: Box[] = [];
   for (const { r, plot, rank: k } of order) {
-    const m = plain(w, r.id, dot);
-    if (w) {
+    const m = plain(w && counted(r.id) ? w : null, r.id, dot);
+    if (w && !m.label) m.tone = w.owner[r.id] ? toneOf(w, w.owner[r.id]) : null;
+    if (m.label) {
       let best: { dx: number; dy: number; cost: number } | null = null;
       for (const [nx, ny] of NUDGES) {
         const [dx, dy] = [nx * 1.3 * u, m.dy + ny * 1.3 * u];
@@ -164,10 +176,11 @@ export function placeMarkers(th: Theatre, w: WorldState | null, step: number, pl
 
   const houses: Box[] = [];
   const texts: Box[] = [];
-  if (step >= DETAIL_HOUSES) {
+  if (step >= DETAIL_TROOPS) {
     for (const m of list) {
       // un château marque la région d'origine d'un peuple ; ailleurs, un bourg là où la terre nourrit beaucoup de monde
       const level = w && w.owner[m.id] === m.id ? 3 : baseCapacity(m.id) >= 72 ? 2 : 1;
+      if (level < 3 && step < DETAIL_HOUSES) continue;
       const img = building(level, m.tone);
       const px = houseDot(step, level);
       const roof = (img.height - SINK) * px;
@@ -178,7 +191,7 @@ export function placeMarkers(th: Theatre, w: WorldState | null, step: number, pl
       [m.level, m.roof] = [level, roof];
     }
     const font = fontAt(dot);
-    for (const m of list) {
+    for (const m of step >= (w ? DETAIL_NAMES : DETAIL_NAMES_PICK) ? list : []) {
       const name = regionName(m.id);
       // un nom plus large que sa région se lirait comme celui de la voisine
       const room = Math.sqrt(REGIONS[m.id].area) * step * 1.15;
@@ -242,7 +255,7 @@ function drawCount(ctx: CanvasRenderingContext2D, m: Marker, x: number, y: numbe
   ctx.fillRect(x - inner / 2, y + 3.3 * u, inner * Math.min(1, m.full), 0.6 * u);
 }
 
-export function drawMarkers(ctx: CanvasRenderingContext2D, view: View, p: Placement, spot: Spot, flag: number): void {
+export function drawMarkers(ctx: CanvasRenderingContext2D, view: View, p: Placement, spot: Spot): void {
   const k = pixelRatio();
   const seen = p.list
     .map((m) => {
@@ -250,7 +263,7 @@ export function drawMarkers(ctx: CanvasRenderingContext2D, view: View, p: Placem
       return { m, x: Math.round(s.x + m.dx * k), y: Math.round(s.y + m.dy * k) };
     })
     .filter(({ x, y }) => x > -90 * k && y > -30 * k && x < view.w + 90 * k && y < view.h + 120 * k);
-  for (const { m, x, y } of seen) if (m.level) blit(ctx, building(m.level, m.tone, flag), x, y + SINK * houseDot(p.step, m.level) * k, houseDot(p.step, m.level) * k);
+  for (const { m, x, y } of seen) if (m.level) blit(ctx, building(m.level, m.tone), x, y + SINK * houseDot(p.step, m.level) * k, houseDot(p.step, m.level) * k);
   for (const { m, x, y } of seen) {
     if (!m.lines) continue;
     const img = nameImage(m.lines, fontAt(p.dot) * k);
@@ -259,14 +272,25 @@ export function drawMarkers(ctx: CanvasRenderingContext2D, view: View, p: Placem
   for (const { m, x, y } of seen) drawCount(ctx, m, x, y, p.dot, k);
 }
 
+/** Efface une planche posée par-dessus là où les comptes de ces régions doivent se lire. */
+export function clearCounts(ctx: CanvasRenderingContext2D, p: Placement, ids: readonly RegionId[], spot: Spot): void {
+  const k = pixelRatio();
+  for (const id of ids) {
+    const m = p.by.get(id);
+    if (!m?.label) continue;
+    const s = spot(id);
+    ctx.clearRect(Math.round(s.x + (m.dx - m.w / 2 - 1) * k), Math.round(s.y + (m.dy - 1) * k), Math.round((m.w + 2) * k), Math.round((m.h + 2) * k));
+  }
+}
+
 /** Le repère de la région choisie : son compte même s'il n'avait pas trouvé sa place, et son nom sur un cartouche. Renvoie le haut du repère. */
 export function drawChosen(ctx: CanvasRenderingContext2D, w: WorldState | null, p: Placement, id: RegionId, spot: Spot, named: boolean): { x: number; y: number } {
   const k = pixelRatio();
   const known = p.by.get(id);
-  const m = known ?? plain(w, id, p.dot);
+  const m = known?.label ? known : { ...plain(w, id, p.dot), roof: known?.roof ?? 0, lines: known?.lines };
   const s = spot(id);
   const [x, y] = [Math.round(s.x + m.dx * k), Math.round(s.y + m.dy * k)];
-  if (!known) drawCount(ctx, m, x, y, p.dot, k);
+  if (!known?.label) drawCount(ctx, m, x, y, p.dot, k);
   const top = y - m.roof * k;
   if (!named) return { x, y: top };
   const lines = m.lines ?? [regionName(id)];

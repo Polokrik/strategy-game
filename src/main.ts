@@ -27,6 +27,8 @@ const TABS: readonly Tab[] = ["play", "campaign", "world"];
 
 const canvas = $("game") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d", { alpha: false })!;
+/** Les planches de la carte du Monde (voir world/render.ts). */
+const planisphere = $("world-map");
 const still = window.matchMedia("(prefers-reduced-motion: reduce)");
 const noFx = new Fx();
 
@@ -88,7 +90,6 @@ function layout(): void {
   const areaH = Math.max(80, window.innerHeight - top - bottom) * dpr;
   const scale = Math.min(areaW / land.w, areaH / land.h);
   room = { w: areaW / dpr, h: areaH / dpr };
-  world.wake();
   view = {
     w,
     h,
@@ -124,6 +125,13 @@ function setMode(next: Mode): void {
   music(next === "game" ? "battle" : "menu");
   if (next === "menu") refreshMenu();
   layout();
+  showCanvas();
+}
+/** Le Monde a ses propres planches ; tous les autres écrans se dessinent dans le même canvas. */
+function showCanvas(): void {
+  const planet = mode === "world" || (mode === "menu" && tab === "world");
+  canvas.hidden = planet;
+  planisphere.hidden = !planet;
 }
 
 function refreshMenu(): void {
@@ -136,6 +144,7 @@ function refreshMenu(): void {
   else if (tab === "campaign") campaign.renderMenu();
   else world.renderMenu();
   layout();
+  showCanvas();
 }
 
 function openTab(next: Tab): void {
@@ -156,25 +165,30 @@ const world = createWorldScreen({ mode: setMode, layout, area: () => room, battl
 
 /* ---------- gestes ---------- */
 
+planisphere.addEventListener("pointerdown", (e) => {
+  if (mode !== "world") return;
+  planisphere.setPointerCapture(e.pointerId);
+  world.down(e);
+});
+planisphere.addEventListener("pointermove", (e) => mode === "world" && world.move(e));
+planisphere.addEventListener("pointerup", (e) => mode === "world" && world.up(e));
+planisphere.addEventListener("pointercancel", (e) => world.cancel(e));
+planisphere.addEventListener("wheel", (e) => mode === "world" && world.wheel(e), { passive: true });
+
 canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
-  if (mode === "world") world.down(e);
-  else if (mode === "pick" || mode === "campaign") campaign.tap(...toWorld(e), mode);
+  if (mode === "pick" || mode === "campaign") campaign.tap(...toWorld(e), mode);
   else if (mode === "game") battle.down(e.pointerId, ...toWorld(e));
 });
 canvas.addEventListener("pointermove", (e) => {
-  if (mode === "world") world.move(e);
-  else if (mode === "game") battle.move(e.pointerId, ...toWorld(e));
+  if (mode === "game") battle.move(e.pointerId, ...toWorld(e));
 });
 canvas.addEventListener("pointerup", (e) => {
-  if (mode === "world") world.up(e);
-  else if (mode === "game") battle.up(e.pointerId, ...toWorld(e));
+  if (mode === "game") battle.up(e.pointerId, ...toWorld(e));
 });
 canvas.addEventListener("pointercancel", (e) => {
-  world.cancel(e);
   battle.cancel(e.pointerId);
 });
-canvas.addEventListener("wheel", (e) => mode === "world" && world.wheel(e), { passive: true });
 window.addEventListener("resize", layout);
 // un panneau change de taille (texte, police qui arrive, langue) : la carte se recadre d'elle-même
 const watcher = new ResizeObserver(layout);
@@ -213,6 +227,9 @@ function renderSettings(): void {
       sfx("click");
       renderSettings();
     });
+  const pace = world.pace();
+  $("set-pace").hidden = !pace;
+  if (pace) $("set-pace").textContent = t("set.pace", pace);
   $("set-haptics-row").hidden = !("vibrate" in navigator);
   const standalone = window.matchMedia("(display-mode: standalone)").matches;
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
@@ -243,17 +260,34 @@ $("c-journal").addEventListener("click", async () => {
 /* ---------- boucle d'affichage ---------- */
 
 let last = performance.now();
+/** Sommeil en cours : devant une carte du Monde immobile, douze images par seconde suffisent aux vagues (batterie, chauffe). */
+let nap = 0;
+const NAP = 80;
+function wake(): void {
+  if (!nap) return;
+  clearTimeout(nap);
+  nap = 0;
+  requestAnimationFrame(frame);
+}
+for (const ev of ["pointerdown", "wheel", "keydown", "resize"] as const) window.addEventListener(ev, wake, { capture: true, passive: true });
+// les boutons agissent au lâcher : l'image qui suit doit venir tout de suite
+window.addEventListener("click", () => setTimeout(wake), { capture: true });
 function frame(ms: number): void {
   const dt = Math.min((ms - last) / 1000, 0.25);
   last = ms;
   const now = ms / 1000;
   if (mode === "game") battle.frame(dt, now, ctx, view);
-  else if (mode === "world" || (mode === "menu" && tab === "world")) world.draw(ctx, view, now, mode === "menu");
+  else if (mode === "world" || (mode === "menu" && tab === "world")) world.draw(view, now, mode === "menu");
   else if (mode === "campaign" || mode === "pick" || mode === "chronicle") campaign.draw(ctx, view, now, mode);
   else if (mode === "menu" && tab === "campaign") campaign.draw(ctx, view, now, "menu");
   else if (mode === "menu") drawBattle(ctx, view, arcade.preview(), noFx, now);
   else drawBackdrop(ctx, view, now);
-  requestAnimationFrame(frame);
+  if (!planisphere.hidden && world.calm())
+    nap = window.setTimeout(() => {
+      nap = 0;
+      requestAnimationFrame(frame);
+    }, NAP);
+  else requestAnimationFrame(frame);
 }
 
 applyTheme();
@@ -264,6 +298,9 @@ relabel();
 setMode("menu");
 $("boot")?.remove();
 requestAnimationFrame(frame);
+// la carte du Monde se fabrique pendant que le joueur lit le menu : ouvrir l'onglet ne fige plus l'écran
+const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
+setTimeout(() => idle(() => world.warm()), 900);
 
 if (import.meta.env.DEV) Object.assign(window, { cq: { battle, arcade, campaign, world, view: () => view, setMode } });
 // le fichier unique (mode « single ») se suffit : ni manifeste ni travailleur hors ligne

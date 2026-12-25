@@ -1,11 +1,12 @@
 import { digitsWidth, drawDigits } from "../digits";
 import { FLOW_COLOR, type View, pixelRatio, plate } from "../render";
-import { drawGulls, drawSea } from "../sea";
+import { drawSea, drawShip } from "../sea";
 import { type DecorKind, blit, footman, hand } from "../sprites";
 import { Terrain } from "../terrain";
 import { lang } from "../i18n";
 import { GOLD, INK, type Tone, UNCLAIMED } from "../theme";
-import { DETAIL_TROOPS, type Placement, dotAt, drawChosen, drawMarkers, forgetTexts, placeMarkers, placeTotals, stepOf } from "./markers";
+import { Atlas } from "./atlas";
+import { DETAIL_DECOR, DETAIL_TROOPS, type Placement, clearCounts, dotAt, drawChosen, drawMarkers, forgetTexts, placeMarkers, placeTotals, stepOf } from "./markers";
 import { type Move, capacityOf, routeOf, spareOf } from "./rules";
 import { type Biome, REGIONS, type Raid, type RegionId, type Theatre, type WorldState } from "./state";
 import { pactColor, toneOf } from "./tones";
@@ -14,7 +15,11 @@ import { pactColor, toneOf } from "./tones";
 export const WORLD_MARGIN = 4;
 export const sizeOfTheatre = (th: Theatre): { w: number; h: number } => ({ w: th.width + 2 * WORLD_MARGIN, h: th.height + 2 * WORLD_MARGIN });
 
+/** Pixels d'art par unité de carte, et marge de rivage peinte autour du théâtre. */
 const RES = 3;
+const SHORE = 7;
+/** La même chose pour le planisphère, montré de loin. */
+const FAR_RES = 1.5;
 
 /** Le relief, à grands traits : de la géographie physique, aucune donnée sur les sociétés. */
 const RELIEF: Record<RegionId, readonly DecorKind[]> = {
@@ -55,7 +60,8 @@ function terrainOf(th: Theatre): Terrain {
       w: th.width,
       h: th.height,
       res: RES,
-      pad: 7,
+      pad: SHORE,
+      loose: true,
       warp: th.id === "monde" ? 0.7 : 1.3, // les limites de régions sont une abstraction : on les adoucit
       seed: 8,
       keepClear: th.regions.map((r) => ({ x: r.x, y: r.y - 0.4, w: 3, h: 5 })),
@@ -94,7 +100,7 @@ export interface WorldOrder {
 
 export interface WorldScene {
   selected: RegionId | null;
-  /** régions que le joueur peut attaquer ce tour */
+  /** cibles à portée de la région choisie */
   attackable: readonly RegionId[];
   /** l'attaque contre le joueur qui attend sa réponse */
   raid: Raid | null;
@@ -107,9 +113,9 @@ export interface WorldScene {
   /** geste montré au débutant : d'une région vers une autre */
   lesson: readonly [RegionId, RegionId] | null;
   time: number;
-  /** change à chaque fois que la partie a pu changer : les calques ne sont comparés qu'à ce moment-là */
+  /** change à chaque fois que la partie a pu changer : les planches ne sont comparées qu'à ce moment-là */
   version: number;
-  /** la carte bouge sous le doigt : on déplace les calques au lieu de les repeindre */
+  /** la carte bouge sous le doigt : on déplace les planches au lieu de les repeindre */
   moving: boolean;
   /** simple aperçu dans le menu : pas de chiffres en vue éloignée */
   preview: boolean;
@@ -244,77 +250,108 @@ function wakesOf(th: Theatre): Point[] {
   return dots;
 }
 
-/* ---------- calques ---------- */
+/* ---------- planches ---------- */
 
 /**
- * Redessiner la planète à chaque image faisait ramer les téléphones. Elle est donc gardée dans deux calques :
- * - le sol (mer, écume, terres) de tout le théâtre, à la taille du pixel art, donc petit : glisser et zoomer ne le repeignent
- *   jamais, seules le font les conquêtes et, quelques fois par seconde, les vagues ;
- * - les repères (markers.ts), à la taille de l'écran avec un débord : repeints si la partie change ou si le bord approche.
- *   Pendant un zoom ils se dessinent directement, à leur vraie taille : étirer le calque les ferait gonfler puis sauter.
- * Entre les deux, les contours et les flèches se dessinent à chaque image.
+ * La carte est faite de planches empilées, chacune un canvas que le navigateur déplace et étire lui-même (`transform`) :
+ * - la mer et le sol, peints à la taille du pixel art, donc tout petits ; glisser et zoomer ne les repeignent pas ;
+ * - le planisphère (atlas.ts), qui remplace le sol vu de loin ;
+ * - les repères et les flèches, à la taille de l'écran avec un débord : glisser les déplace, zoomer ne les repeint qu'à
+ *   chaque palier de taille ;
+ * - le dessus, pour ce qui bouge tout seul (colonnes, gains de troupes, main) : il est retiré quand il n'y a rien à montrer.
+ * Avant, tout l'écran était recopié soixante fois par seconde : c'est ce qui faisait ramer les téléphones.
  */
-interface Layer {
+interface Sheet {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
-  /** la vue avec laquelle il est peint */
-  view: View;
   key: string;
-  /** battement de l'animation au moment où il est peint */
-  beat: number;
+  /** dernière transformation posée */
+  at: string;
 }
-type Paint = (g: CanvasRenderingContext2D, v: View) => void;
-/** Animations lentes (vagues, drapeaux) : battements par seconde. */
+interface Stage {
+  sea: Sheet;
+  land: Sheet;
+  far: Sheet;
+  signs: Sheet & { view: View };
+  top: Sheet;
+}
+let stage: Stage | null = null;
+function stageOf(): Stage {
+  if (stage) return stage;
+  const make = (name: string): Sheet => {
+    const canvas = document.createElement("canvas");
+    canvas.className = `sheet-${name}`;
+    document.getElementById("world-map")!.append(canvas);
+    return { canvas, ctx: canvas.getContext("2d")!, key: "", at: "" };
+  };
+  const [sea, land, far, signs, top] = ["sea", "land", "far", "signs", "top"].map(make);
+  return (stage = { sea, land, far, signs: { ...signs, view: { w: 0, h: 0, scale: 1, offX: 0, offY: 0 } }, top });
+}
+/** Donne sa taille à une planche ; vrai si elle vient de changer (et donc de s'effacer). */
+function fitTo(s: Sheet, w: number, h: number, ratio = 1): boolean {
+  if (s.canvas.width === w && s.canvas.height === h) return false;
+  [s.canvas.width, s.canvas.height] = [w, h];
+  [s.canvas.style.width, s.canvas.style.height] = [`${w / ratio}px`, `${h / ratio}px`];
+  s.key = "";
+  return true;
+}
+/** Pose une planche à l'écran, en pixels CSS. */
+function put(s: Sheet, x: number, y: number, k = 1): void {
+  const at = `translate3d(${x}px,${y}px,0) scale(${k})`;
+  if (s.at !== at) s.canvas.style.transform = s.at = at;
+}
+
+/** Animations lentes (vagues, écume, nefs) : battements par seconde, seulement quand la carte ne bouge pas. */
 const BEATS = 2.4;
-/** Mer peinte autour du théâtre, en unités : de quoi remplir l'écran sous les panneaux. */
-const SHORE = 40;
-let ground: Layer | null = null;
-let signs: Layer | null = null;
+/** Un pixel de mer ne descend pas sous cette taille à l'écran : plus petit, il ne ferait que scintiller. */
+const SEA_PIXEL = 1.5;
 
-function layerOf(old: Layer | null, view: View, alpha: boolean): Layer {
-  if (old && old.canvas.width === view.w && old.canvas.height === view.h) return old;
-  const canvas = old?.canvas ?? document.createElement("canvas");
-  [canvas.width, canvas.height] = [view.w, view.h];
-  return { canvas, ctx: old?.ctx ?? canvas.getContext("2d", { alpha })!, view, key: "", beat: 0 };
-}
-
-function layGround(ctx: CanvasRenderingContext2D, view: View, th: Theatre, key: string, beat: number, moving: boolean, paint: Paint): void {
-  const size = sizeOfTheatre(th);
-  const v: View = { w: Math.ceil((size.w + 2 * SHORE) * RES), h: Math.ceil((size.h + 2 * SHORE) * RES), scale: RES, offX: SHORE * RES, offY: SHORE * RES };
-  const l = (ground = layerOf(ground, v, false));
-  if (l.key !== key || (l.beat !== beat && !moving)) {
-    [l.key, l.beat, l.view] = [key, beat, v];
-    paint(l.ctx, v);
+function laySea(s: Sheet, view: View, detail: number, beat: number): void {
+  const r = pixelRatio();
+  const [vw, vh] = [view.w / r, view.h / r];
+  const q = Math.max(SEA_PIXEL, detail / RES);
+  fitTo(s, Math.ceil(vw / SEA_PIXEL) + 2, Math.ceil(vh / SEA_PIXEL) + 2);
+  // les vagues tiennent à la carte : la planche glisse d'une fraction de pixel d'art, le motif avance du reste
+  const [ox, oy] = [view.offX / r / q, view.offY / r / q];
+  const [ix, iy] = [Math.floor(ox), Math.floor(oy)];
+  const [w, h] = [Math.min(s.canvas.width, Math.ceil(vw / q) + 2), Math.min(s.canvas.height, Math.ceil(vh / q) + 2)];
+  const key = `${ix}|${iy}|${w}|${h}|${beat}`;
+  if (s.key !== key) {
+    s.key = key;
+    drawSea(s.ctx, { w, h, offX: ix + 1, offY: iy + 1 }, 1, beat / BEATS, 0);
   }
-  const k = view.scale / RES;
-  const [x, y] = [Math.round(view.offX - v.offX * k), Math.round(view.offY - v.offY * k)];
-  // carte vue de loin : la mer continue au-delà du calque
-  if (x > 0 || y > 0 || x + v.w * k < view.w || y + v.h * k < view.h) drawSea(ctx, view, k, l.beat / BEATS, 0);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(l.canvas, x, y, v.w * k, v.h * k);
+  put(s, (ox - ix - 1) * q, (oy - iy - 1) * q, q);
 }
 
-/** Débord autour de l'écran, en pixels, et part de ce débord reportée du côté où la carte avance. */
+/** Débord des repères autour de l'écran, en pixels, et part de ce débord reportée du côté où la carte avance. */
 const PAD = 160;
 const LEAD = 110;
-function laySigns(ctx: CanvasRenderingContext2D, view: View, key: string, beat: number, moving: boolean, paint: Paint): void {
+type Paint = (g: CanvasRenderingContext2D, v: View) => void;
+function laySigns(s: Stage["signs"], view: View, key: string, moving: boolean, step: number, paint: Paint): void {
+  const r = pixelRatio();
   const [w, h] = [view.w + 2 * PAD, view.h + 2 * PAD];
-  const l = (signs = layerOf(signs, { ...view, w, h }, true));
-  if (moving && l.view.scale !== view.scale) return paint(ctx, view);
-  const place = (): { x: number; y: number } => {
-    return { x: Math.round(view.offX - l.view.offX), y: Math.round(view.offY - l.view.offY) };
+  fitTo(s, w, h, r);
+  // entre deux paliers de taille, un zoom étire la planche au lieu de la repeindre ; au repos, elle est toujours à l'échelle
+  const place = (): { x: number; y: number; k: number } => {
+    const k = view.scale / s.view.scale;
+    const [x, y] = [view.offX - s.view.offX * k, view.offY - s.view.offY * k];
+    return k === 1 ? { x: Math.round(x), y: Math.round(y), k } : { x, y, k };
   };
   let at = place();
-  const covers = at.x <= 0 && at.y <= 0 && at.x + w >= view.w && at.y + h >= view.h;
-  if (l.key !== key || !covers || l.view.scale !== view.scale || (l.beat !== beat && !moving)) {
+  const covers = at.x <= 0 && at.y <= 0 && at.x + w * at.k >= view.w && at.y + h * at.k >= view.h;
+  if (s.key !== key || !covers || (at.k !== 1 && !moving)) {
     // en glissant, on prend de l'avance du côté qui va se découvrir
-    const lead = (d: number): number => (l.key && moving ? Math.sign(Math.round(d / 8)) * LEAD : 0);
-    [l.key, l.beat, l.view] = [key, beat, { w, h, scale: view.scale, offX: view.offX + PAD + lead(at.x + PAD), offY: view.offY + PAD + lead(at.y + PAD) }];
-    l.ctx.clearRect(0, 0, w, h);
-    paint(l.ctx, l.view);
+    const lead = (d: number): number => (s.key && moving && at.k === 1 ? Math.sign(Math.round(d / 8)) * LEAD : 0);
+    // en zoomant, on peint à l'échelle du palier : la planche ne s'étire jamais de plus de 4,5 %
+    const scale = moving && at.k !== 1 ? step * r : view.scale;
+    const off = (o: number, screen: number, len: number, d: number): number => len / 2 - ((screen / 2 - o) / view.scale) * scale + lead(d + PAD);
+    s.view = { w, h, scale, offX: off(view.offX, view.w, w, at.x), offY: off(view.offY, view.h, h, at.y) };
+    s.key = key;
+    s.ctx.clearRect(0, 0, w, h);
+    paint(s.ctx, s.view);
     at = place();
   }
-  ctx.drawImage(l.canvas, at.x, at.y);
+  put(s, at.x / r, at.y / r, at.k);
 }
 
 /** Repère du théâtre : une unité vaut une unité de carte. */
@@ -325,35 +362,40 @@ function enter(ctx: CanvasRenderingContext2D, view: View): void {
   ctx.translate(WORLD_MARGIN, WORLD_MARGIN);
   ctx.lineJoin = "round";
 }
-/** Ce qui tombe dans une vue, à `margin` unités près. */
-const within = (v: View, margin = 12) => (x: number, y: number): boolean => {
-  const [sx, sy] = [(x + WORLD_MARGIN) * v.scale + v.offX, (y + WORLD_MARGIN) * v.scale + v.offY];
-  const m = margin * v.scale;
-  return sx > -m && sy > -m && sx < v.w + m && sy < v.h + m;
-};
 
-/** L'état dont dépendent les calques, résumé ; refait seulement quand la partie a pu changer. */
-let known: { th: Theatre; w: WorldState | null; version: number; owners: string; counts: string } | null = null;
+const atlases = new Map<string, Atlas>();
+function atlasOf(th: Theatre): Atlas {
+  let a = atlases.get(th.id);
+  if (!a) atlases.set(th.id, (a = new Atlas(terrainOf(th), th, FAR_RES, 1)));
+  return a;
+}
+/** Fabrique la carte d'avance : c'est une demi-seconde de calcul, qu'on fait pendant que le menu est affiché. */
+export function warmWorld(th: Theatre): void {
+  terrainOf(th);
+  atlasOf(th);
+}
+
+/** L'état dont dépendent les planches, résumé ; refait seulement quand la partie a pu changer. */
+let known: { th: Theatre; w: WorldState | null; version: number; owners: string; counts: string; moves: string } | null = null;
 /** Repères déjà posés, par palier de grossissement, tant que la partie ne change pas : zoomer et dézoomer ne recalcule rien. */
 const placed = { key: "", steps: new Map<number, Placement>() };
 if (typeof document !== "undefined")
   void document.fonts?.ready.then(() => {
     forgetTexts();
     placed.key = "";
+    if (stage) stage.signs.key = "";
   });
-/** Dernière image vraiment dessinée : sans rien qui bouge, on n'en refait que vingt par seconde (batterie et chauffe). */
-let shown: { time: number; view: View; version: number; selected: RegionId | null } | null = null;
-const CALM = 1 / 20;
+/** Battement retenu : il ne bat plus tant que la carte bouge. */
+let beat = 0;
 
-/** À appeler quand la toile a été effacée ou utilisée par un autre écran. */
-export const wakeWorld = (): void => void (shown = null);
+/** Épaisseur d'une flèche, en pixels d'écran : elle grossit un peu avec la carte, sans jamais en couvrir une région. */
+const arrowAt = (detail: number): number => Math.min(3.6, 1.4 + 0.27 * detail);
 
-export function drawWorld(ctx: CanvasRenderingContext2D, view: View, th: Theatre, w: WorldState | null, scene: WorldScene): void {
+export function drawWorld(view: View, th: Theatre, w: WorldState | null, scene: WorldScene): void {
+  const s = stageOf();
   const time = scene.time;
-  const rise = (time - scene.grown.start) / PULSE_TIME;
   const t = terrainOf(th);
-  const same = known !== null && known.th === th && known.w === w && known.version === scene.version;
-  if (!same) {
+  if (known === null || known.th !== th || known.w !== w || known.version !== scene.version) {
     const owners = th.regions.map((r) => (w ? w.owner[r.id] : null) ?? `-${r.biome ?? ""}`);
     t.update(
       owners,
@@ -365,86 +407,128 @@ export function drawWorld(ctx: CanvasRenderingContext2D, view: View, th: Theatre
       time,
     );
     const counts = w ? th.regions.map((r) => `${w.troops[r.id]}${w.owner[r.id] === w.player ? `/${capacityOf(w, r.id)}${spareOf(w, r.id) < 1 ? "z" : ""}` : (pactColor(w, w.owner[r.id]) ?? "")}`).join() : "";
-    known = { th, w, version: scene.version, owners: `${th.id}|${w?.player}|${owners.join()}`, counts };
+    known = { th, w, version: scene.version, owners: `${th.id}|${w?.player}|${owners.join()}`, counts, moves: scene.moves.map((m) => `${m.from}>${m.to}`).join() };
   }
-  const calm = same && !scene.moving && !scene.order && !scene.raid && !scene.lesson && scene.pulses.length === 0 && !(rise >= 0 && rise < 1);
-  if (calm && shown && time - shown.time < CALM && shown.selected === scene.selected && shown.version === scene.version && shown.view.scale === view.scale && shown.view.offX === view.offX && shown.view.offY === view.offY && shown.view.w === view.w && shown.view.h === view.h) return;
-  shown = { time, view, version: scene.version, selected: scene.selected };
 
-  const px = view.scale / RES;
-  const detail = view.scale / pixelRatio();
+  const r = pixelRatio();
+  const detail = view.scale / r;
   const step = stepOf(detail);
+  /** vue de loin : le planisphère, et un total par peuple */
+  const far = detail < DETAIL_TROOPS;
   /** unité des cartouches, ramenée à la carte : même taille à l'écran à tous les grossissements */
   const size = dotAt(step) / 0.33 / detail;
-  const beat = Math.floor(time * BEATS);
-  layGround(ctx, view, th, known!.owners, beat, scene.moving, (g, v) => {
-    drawSea(g, v, 1, beat / BEATS, 3, 380);
-    enter(g, v);
-    t.drawLand(g, beat / BEATS);
-    g.fillStyle = "#fff";
-    for (const [x, y] of wakesOf(th)) g.fillRect(x, y, 2 / RES, 2 / RES);
-    g.restore();
-  });
+  const { order, selected, raid } = scene;
+  if (!scene.moving) beat = Math.floor(time * BEATS);
 
-  enter(ctx, view);
-  t.drawFloods(ctx, time);
-  ctx.globalAlpha = 0.72 + 0.28 * Math.sin(time * 4);
-  const seen = within(view, 30);
-  for (const id of scene.attackable) if (seen(REGIONS[id].x, REGIONS[id].y)) t.outline(ctx, plotOf(th, id), GOLD, 2);
-  ctx.globalAlpha = 1;
-  const order = scene.order;
-  if (scene.selected) t.outline(ctx, plotOf(th, scene.selected), "#ffffff", 3);
-  if (order) for (const id of order.from) t.outline(ctx, plotOf(th, id), "#ffffff", 3);
-  if (w) {
-    for (const m of scene.moves) arrow(ctx, linesOf(th, routeOf(w, m.from, m.to)), FLOW_COLOR, 0.6);
-    if (order?.to) {
-      const own = w.owner[order.to] === w.player;
-      const color = own ? "#8fd16a" : order.good ? GOLD : "#ff6b5c";
-      t.outline(ctx, plotOf(th, order.to), color, 3);
-      for (const id of order.from) arrow(ctx, linesOf(th, own ? routeOf(w, id, order.to) : [id, order.to]), color, 0.9);
-    } else if (order?.at && order.from.length) {
-      const last = REGIONS[order.from.at(-1)!];
-      column(ctx, [[[last.x, last.y], [order.at.x, order.at.y]]], "#ffffff", 1, time);
+  laySea(s.sea, view, detail, beat);
+  s.far.canvas.classList.toggle("off", !far);
+  s.land.canvas.classList.toggle("off", far);
+  if (far) {
+    const a = atlasOf(th);
+    fitTo(s.far, a.W, a.H);
+    if (s.far.key !== known.owners) {
+      s.far.key = known.owners;
+      a.paint(th.regions.map((r) => (w ? w.owner[r.id] && toneOf(w, w.owner[r.id]) : r.biome ? BIOME[r.biome].tone : null) || null));
+      s.far.ctx.clearRect(0, 0, a.W, a.H);
+      s.far.ctx.drawImage(a.canvas, 0, 0);
     }
+    put(s.far, ((WORLD_MARGIN - a.pad) * view.scale + view.offX) / r, ((WORLD_MARGIN - a.pad) * view.scale + view.offY) / r, detail / FAR_RES);
+  } else {
+    fitTo(s.land, t.W, t.H);
+    const decor = detail >= DETAIL_DECOR;
+    const blink = raid ? Math.floor(time * 4) % 2 : 0;
+    const own = order?.to && w ? w.owner[order.to] === w.player : false;
+    const rims = `${scene.attackable.join()}|${selected}|${order?.from.join()}|${order?.to}|${order?.good}|${raid?.target}${blink}`;
+    const key = `${known.owners}|${decor}|${rims}|${beat}`;
+    const flooding = t.flooding(time);
+    if (s.land.key !== key || flooding) {
+      s.land.key = flooding ? "" : key; // une image de vague ne doit pas rester sur la planche
+      const g = s.land.ctx;
+      g.imageSmoothingEnabled = false;
+      g.clearRect(0, 0, t.W, t.H);
+      for (let k = 0; k < 3; k++) drawShip(g, { w: t.W, h: t.H, offX: 0, offY: 0 }, 1, beat / BEATS + k * 2787, 380);
+      t.sheet(g, time, beat / BEATS, decor);
+      g.save();
+      g.scale(RES, RES);
+      g.translate(SHORE, SHORE);
+      g.fillStyle = "#fff";
+      for (const [x, y] of wakesOf(th)) g.fillRect(x, y, 2 / RES, 2 / RES);
+      for (const id of scene.attackable) t.outline(g, plotOf(th, id), GOLD, 2);
+      if (selected) t.outline(g, plotOf(th, selected), "#ffffff", 3);
+      for (const id of order?.from ?? []) t.outline(g, plotOf(th, id), "#ffffff", 3);
+      if (order?.to) t.outline(g, plotOf(th, order.to), own ? "#8fd16a" : order.good ? GOLD : "#ff6b5c", 3);
+      if (raid) t.outline(g, plotOf(th, raid.target), blink ? "#ff5a4a" : "#ffffff", 3);
+      g.restore();
+    }
+    put(s.land, ((WORLD_MARGIN - SHORE) * view.scale + view.offX) / r, ((WORLD_MARGIN - SHORE) * view.scale + view.offY) / r, detail / RES);
   }
-  if (scene.raid && w) {
-    const tone = toneOf(w, scene.raid.attacker);
-    for (const [from] of scene.raid.forces) column(ctx, linesOf(th, [from, scene.raid.target]), tone.fill, 1, time, size);
-    t.outline(ctx, plotOf(th, scene.raid.target), Math.floor(time * 4) % 2 ? "#ff5a4a" : "#ffffff", 3);
-  }
-  ctx.restore();
 
-  // la langue compte : les noms sont dans le calque
-  const state = `${known!.owners}|${known!.counts}|${lang()}`;
+  // la langue compte : les noms sont sur la planche des repères
+  const state = `${known.owners}|${known.counts}|${lang()}`;
   if (placed.key !== state || placed.steps.size > 40) {
     placed.key = state;
     placed.steps.clear();
   }
-  const marks = placed.steps.get(step) ?? (w && detail < DETAIL_TROOPS ? placeTotals(w, step) : placeMarkers(th, w, step, (x, y) => t.plotAt(x, y)));
+  const marks = placed.steps.get(step) ?? (w && far ? placeTotals(w, step) : placeMarkers(th, w, step, (x, y) => t.plotAt(x, y)));
   placed.steps.set(step, marks);
   const spotIn = (v: View) => (id: RegionId) => ({ x: (REGIONS[id].x + WORLD_MARGIN) * v.scale + v.offX, y: (REGIONS[id].y + WORLD_MARGIN) * v.scale + v.offY });
-  // les drapeaux battent en décalé des vagues : jamais deux calques à repeindre sur la même image
-  const flags = Math.floor(time * BEATS + 0.5);
-  if (detail >= DETAIL_TROOPS || !scene.preview) laySigns(ctx, view, `${state}|${step}`, flags, scene.moving, (g, v) => drawMarkers(g, v, marks, spotIn(v), flags));
 
+  s.signs.canvas.classList.toggle("off", scene.preview);
+  if (!scene.preview)
+    laySigns(s.signs, view, `${state}|${known.moves}|${step}|${selected}|${order?.from.join()}|${order?.to}|${order?.text}|${order?.good}`, scene.moving, step, (g, v) => {
+      if (w && !far) {
+        enter(g, v);
+        const thick = arrowAt(detail) / detail;
+        for (const m of scene.moves) arrow(g, linesOf(th, routeOf(w, m.from, m.to)), FLOW_COLOR, thick);
+        if (order?.to) {
+          const own = w.owner[order.to] === w.player;
+          for (const id of order.from) arrow(g, linesOf(th, own ? routeOf(w, id, order.to) : [id, order.to]), own ? "#8fd16a" : order.good ? GOLD : "#ff6b5c", 1.35 * thick);
+        }
+        g.restore();
+      }
+      const spot = spotIn(v);
+      drawMarkers(g, v, marks, spot);
+      // la région choisie passe au-dessus des autres, avec son nom ou le bilan de l'ordre
+      if (selected && selected !== order?.to) drawChosen(g, w, marks, selected, spot, true);
+      if (order?.to) {
+        const top = drawChosen(g, w, marks, order.to, spot, !order.text);
+        const u = (dotAt(step) / 0.33) * r * 1.2;
+        if (order.text) tag(g, order.text, top.x, top.y - 2.2 * u, u, "#ffffff", w?.owner[order.to] === w?.player ? "#2f8558" : order.good ? "#c67a00" : "#b3261e");
+      }
+    });
+
+  layTop(s.top, view, th, w, scene, marks, spotIn(view), detail, size);
+}
+
+/** Ce qui bouge tout seul, au-dessus des repères. La planche disparaît dès qu'il n'y a plus rien. */
+function layTop(s: Sheet, view: View, th: Theatre, w: WorldState | null, scene: WorldScene, marks: Placement, spot: (id: RegionId) => { x: number; y: number }, detail: number, size: number): void {
+  const { time, order, raid } = scene;
+  const rise = (time - scene.grown.start) / PULSE_TIME;
+  const rising = rise >= 0 && rise < 1 && detail >= DETAIL_TROOPS;
+  const last = order?.at && order.from.length ? REGIONS[order.from.at(-1)!] : null;
+  const busy = w !== null && (scene.pulses.length > 0 || rising || raid !== null || last !== null || scene.lesson !== null);
+  s.canvas.classList.toggle("off", !busy);
+  if (!busy) return;
+  fitTo(s, view.w, view.h, pixelRatio());
+  // une attaque ou la main qui attendent le joueur se contentent de douze images par seconde
+  const key = scene.moving || scene.pulses.length || rising || last ? "" : `${Math.floor(time * 12)}|${view.scale}|${view.offX}|${view.offY}|${scene.version}`;
+  if (key && s.key === key) return;
+  s.key = key;
+  const ctx = s.ctx;
+  ctx.clearRect(0, 0, view.w, view.h);
+  enter(ctx, view);
+  if (raid) for (const [from] of raid.forces) column(ctx, linesOf(th, [from, raid.target]), toneOf(w!, raid.attacker).fill, 1, time, size);
+  if (last) column(ctx, [[[last.x, last.y], [order!.at!.x, order!.at!.y]]], "#ffffff", 1, time, size);
+  ctx.restore();
+  // les colonnes passent sous les comptes : on les efface là où un compte doit se lire
+  clearCounts(ctx, marks, [...(raid ? [raid.target, ...raid.forces.map(([id]) => id)] : []), ...(last ? [last.id] : [])], spot);
   enter(ctx, view);
   for (const p of scene.pulses) drawPulse(ctx, th, p, time, size);
-  if (rise >= 0 && rise < 1 && detail >= DETAIL_TROOPS) {
+  if (rising) {
     ctx.globalAlpha = Math.min(1, (1 - rise) * 2.5);
-    for (const [id, n] of scene.grown.list) if (seen(REGIONS[id].x, REGIONS[id].y)) drawDigits(ctx, n > 0 ? `+${n}` : String(n), REGIONS[id].x, REGIONS[id].y - (3 + 4 * rise) * size, n > 0 ? "#b6ff8a" : "#ff8a7a", 0.36 * size, INK);
+    for (const [id, n] of scene.grown.list) drawDigits(ctx, n > 0 ? `+${n}` : String(n), REGIONS[id].x, REGIONS[id].y - (3 + 4 * rise) * size, n > 0 ? "#b6ff8a" : "#ff8a7a", 0.36 * size, INK);
     ctx.globalAlpha = 1;
   }
-
-  ctx.restore();
-  // la région choisie passe au-dessus de tout le reste, avec son nom ou le bilan de l'ordre
-  const spot = spotIn(view);
-  if (scene.selected && scene.selected !== order?.to) drawChosen(ctx, w, marks, scene.selected, spot, true);
-  if (order?.to) {
-    const top = drawChosen(ctx, w, marks, order.to, spot, !order.text);
-    const u = (dotAt(step) / 0.33) * pixelRatio() * 1.2;
-    if (order.text) tag(ctx, order.text, top.x, top.y - 2.2 * u, u, "#ffffff", w?.owner[order.to] === w?.player ? "#2f8558" : order.good ? "#c67a00" : "#b3261e");
-  }
-  enter(ctx, view);
   if (scene.lesson) {
     const [a, b] = scene.lesson.map((id) => REGIONS[id]);
     const k = (time % 2.4) / 2.4;
@@ -452,5 +536,4 @@ export function drawWorld(ctx: CanvasRenderingContext2D, view: View, th: Theatre
     blit(ctx, hand(), a.x + (b.x - a.x) * f + 1.6, a.y + (b.y - a.y) * f + (k > 0.12 && k < 0.8 ? 7 : 8), 3.2 / detail);
   }
   ctx.restore();
-  drawGulls(ctx, view, px, time);
 }

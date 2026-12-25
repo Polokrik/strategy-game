@@ -25,6 +25,8 @@ export interface TerrainOptions {
   decor?: (plot: number) => { kinds: readonly DecorKind[]; count: number };
   /** rectangles à laisser dégagés (bâtiments, étiquettes) : centre et demi-dimensions */
   keepClear?: readonly { x: number; y: number; w: number; h: number }[];
+  /** garde le décor sur un calque à part, pour pouvoir le cacher vu de loin (voir `sheet`) */
+  loose?: boolean;
 }
 
 /** Largeur (en pixels) d'un interstice entre deux parcelles voisines : les polygones simplifiés ne se touchent pas toujours. */
@@ -130,6 +132,10 @@ export class Terrain {
   private readonly canvas: HTMLCanvasElement;
   private readonly foam: HTMLCanvasElement[] = [];
   private readonly decor: DecorItem[];
+  /** le décor seul, si la carte a demandé de pouvoir le cacher */
+  private readonly greens: HTMLCanvasElement | null = null;
+  /** le décor se voit en ce moment (toujours vrai quand il est peint avec le sol) */
+  private leafy = true;
   private readonly seed: number;
   private owners: (string | number)[] = [];
   private floods: Flood[] = [];
@@ -149,6 +155,10 @@ export class Terrain {
     this.image = this.canvas.getContext("2d")!.createImageData(this.W, this.H);
     this.paintShore();
     this.decor = this.scatter(opts);
+    if (!opts.loose) return;
+    this.greens = canvasOf(this.W, this.H);
+    const g = this.greens.getContext("2d")!;
+    for (const d of this.decor) this.drawDecor(g, d, 0, 0);
   }
 
   /* ---------- construction ---------- */
@@ -412,7 +422,7 @@ export class Terrain {
     for (const id of dirty) this.paintPlot(id, tones);
     const g = this.canvas.getContext("2d")!;
     g.putImageData(this.image, 0, 0);
-    for (const d of this.decor) this.drawDecor(g, d, 0, 0);
+    if (!this.greens) for (const d of this.decor) this.drawDecor(g, d, 0, 0);
   }
 
   private readonly around = new Map<number, number[]>();
@@ -449,7 +459,7 @@ export class Terrain {
         img.data.set(this.image.data.subarray(i * 4, i * 4 + 4), (y * w + x) * 4);
       }
     g.putImageData(img, 0, 0);
-    for (const d of this.decor) if (d.plot === id) this.drawDecor(g, d, b.x0, b.y0);
+    if (this.leafy) for (const d of this.decor) if (d.plot === id) this.drawDecor(g, d, b.x0, b.y0);
     const x = from ? (from[0] + this.pad) * this.res : (b.x0 + b.x1) / 2;
     const y = from ? (from[1] + this.pad) * this.res : (b.y0 + b.y1) / 2;
     const reach = Math.max(...[[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1]].map(([cx, cy]) => Math.hypot(cx - x, cy - y)));
@@ -480,9 +490,18 @@ export class Terrain {
 
   /** Les vagues de capture en cours ; renvoie faux s'il n'y en a pas. */
   drawFloods(ctx: CanvasRenderingContext2D, time: number): boolean {
-    this.floods = this.floods.filter((f) => time - f.start < FLOOD_SECONDS);
-    if (this.floods.length === 0) return false;
+    if (!this.flooding(time)) return false;
     this.enter(ctx);
+    this.paintFloods(ctx, time);
+    ctx.restore();
+    return true;
+  }
+  /** Des vagues de capture sont en cours. */
+  flooding(time: number): boolean {
+    this.floods = this.floods.filter((f) => time - f.start < FLOOD_SECONDS);
+    return this.floods.length > 0;
+  }
+  private paintFloods(ctx: CanvasRenderingContext2D, time: number): void {
     for (const f of this.floods) {
       const t = (time - f.start) / FLOOD_SECONDS;
       const r = f.reach * (1 - (1 - t) * (1 - t));
@@ -494,8 +513,18 @@ export class Terrain {
       ctx.drawImage(f.tile, f.tx, f.ty);
       ctx.restore();
     }
-    ctx.restore();
-    return true;
+  }
+
+  /**
+   * Tout le sol à sa taille d'origine (un pixel d'art par pixel), décor compris ou non : la planche que le Monde étire à l'écran.
+   * `calm` : l'horloge lente de l'écume ; `time` : l'heure réelle, celle des vagues de capture.
+   */
+  sheet(g: CanvasRenderingContext2D, time: number, calm: number, decor: boolean): void {
+    this.leafy = decor;
+    g.drawImage(this.foam[Math.floor(calm * 2.2) % FOAM_FRAMES], 0, 0);
+    g.drawImage(this.canvas, 0, 0);
+    if (decor && this.greens) g.drawImage(this.greens, 0, 0);
+    if (this.flooding(time)) this.paintFloods(g, time);
   }
 
   /** Parcelle sous un point du monde, ou -1 en mer. */

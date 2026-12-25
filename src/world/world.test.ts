@@ -617,8 +617,8 @@ describe("échelle des repères de la carte", () => {
     let last = 0;
     for (let detail = 1; detail <= 18; detail *= 1.01) {
       const step = stepOf(detail);
-      expect(step).toBeLessThanOrEqual(detail * 1.0001);
-      expect(detail / step).toBeLessThan(1.1);
+      // le palier le plus proche : la planche des repères ne s'étire jamais de plus de 4,5 %
+      expect(Math.abs(Math.log2(detail / step))).toBeLessThan(1 / 16 + 1e-6);
       const dot = dotAt(step);
       expect(dot).toBeGreaterThanOrEqual(last);
       if (last) expect(dot - last).toBeLessThanOrEqual(0.25);

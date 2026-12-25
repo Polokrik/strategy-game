@@ -1,4 +1,5 @@
-import { SQUAD_SPEED, findPath, gap, spareOf } from "./sim";
+import { nearestEdge } from "./auto";
+import { SQUAD_SPEED, findPath, gap, onEdge, roomIn, spareOf } from "./sim";
 import type { GameState, OwnerId } from "./types";
 
 /**
@@ -12,6 +13,10 @@ export interface March {
   loop: boolean;
   /** secondes avant le départ, pour que les assauts d'un même plan arrivent ensemble */
   wait: number;
+  /** la destination a été à nous : si on la perd, le flux recule d'une étape au lieu de s'y user */
+  rooted?: boolean;
+  /** la destination a touché le bord de l'empire : quand le front s'éloigne, le flux le suit */
+  front?: boolean;
 }
 
 /** Flux simultanés : assez pour nourrir plusieurs fronts, sans que la carte se joue toute seule. */
@@ -73,6 +78,36 @@ function depart(s: GameState, nodes: readonly number[], owner: OwnerId): boolean
   return false;
 }
 
+/** Prolonge un chemin. S'il repasse par une étape déjà parcourue, on coupe la boucle. */
+function extend(nodes: number[], path: readonly number[]): number[] {
+  let out = [...nodes];
+  for (const id of path) {
+    const seen = out.indexOf(id);
+    out = seen >= 0 ? out.slice(0, seen + 1) : [...out, id];
+  }
+  return out;
+}
+
+/**
+ * Un flux suit le front : il fait la logistique, jamais la guerre à la place du joueur. Sa cible prise, les colonnes s'y
+ * rassemblent ; quand sa destination n'est plus au bord de l'empire, il avance jusqu'au bord ; s'il la perd, il recule d'une
+ * étape. Avant, il continuait d'entasser des troupes dans un territoire devenu inutile.
+ */
+function follow(s: GameState, m: March, owner: OwnerId): void {
+  const last = () => s.bases[m.nodes[m.nodes.length - 1]];
+  if (last().owner !== owner) {
+    m.front = true;
+    if (m.rooted) while (m.nodes.length > 2 && last().owner !== owner) m.nodes.pop();
+    if (last().owner !== owner) return; // la cible tracée par le joueur tient encore : on continue de la frapper
+  }
+  m.rooted = true;
+  m.front ||= onEdge(s, owner, last().id);
+  const edge = m.front ? nearestEdge(s, owner, last()) : null;
+  if (edge === null) return;
+  const nodes = extend(m.nodes, findPath(s, last().id, edge, owner)!.path);
+  if (nodes.length > 1) m.nodes = nodes;
+}
+
 /** Fait vivre les chemins d'un camp. `list` est modifiée sur place : les assauts partis et les chemins perdus en sortent. */
 export function makeMarches(owner: OwnerId, list: March[]): (s: GameState, dt: number) => void {
   let acc = 0;
@@ -88,7 +123,12 @@ export function makeMarches(owner: OwnerId, list: March[]): (s: GameState, dt: n
       }
       m.nodes = nodes;
       if (m.loop) {
-        if (check && spareOf(s.bases[nodes[0]]) >= FLOW_MIN) depart(s, nodes, owner);
+        if (!check) continue;
+        follow(s, m, owner);
+        const to = s.bases[m.nodes[m.nodes.length - 1]];
+        // une destination pleine ferait fondre la colonne : elle attend au départ
+        if (to.owner === owner && roomIn(s, to) < 1) continue;
+        if (spareOf(s.bases[m.nodes[0]]) >= FLOW_MIN) depart(s, m.nodes, owner);
         continue;
       }
       m.wait -= dt;

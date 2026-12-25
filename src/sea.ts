@@ -71,7 +71,7 @@ export function drawSea(ctx: CanvasRenderingContext2D, v: SeaView, px: number, t
 }
 
 /** Une nef traverse l'écran, loin de toute règle du jeu. */
-function drawShip(ctx: CanvasRenderingContext2D, v: SeaView, px: number, time: number, lap: number): void {
+export function drawShip(ctx: CanvasRenderingContext2D, v: SeaView, px: number, time: number, lap: number): void {
   const t = (time % lap) / lap;
   const row = Math.floor(time / lap);
   const y = v.h * (0.12 + hash2(row, 1, 8) * 0.76) + Math.round(Math.sin(time * 1.4)) * px;

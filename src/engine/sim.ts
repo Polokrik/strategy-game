@@ -58,6 +58,38 @@ export function createState(bases: Omit<Base, "id">[], edges?: Edge[]): GameStat
   };
 }
 
+/** Un territoire est au front s'il touche un camp adverse. Un village neutre ne menace personne : il ne compte pas. */
+export const onFront = (s: GameState, owner: OwnerId, id: number): boolean =>
+  s.links[id].some((n) => s.bases[n].owner !== owner && s.bases[n].owner !== NEUTRAL);
+/** Au bord : il touche au moins un territoire qui n'est pas à nous, village neutre compris. */
+export const onEdge = (s: GameState, owner: OwnerId, id: number): boolean => s.links[id].some((n) => s.bases[n].owner !== owner);
+
+/** Troupes d'un camp déjà en route vers un territoire. */
+export const coming = (s: GameState, owner: OwnerId, id: number): number =>
+  s.squads.reduce((n, q) => n + (q.owner === owner && q.path[q.path.length - 1] === id ? q.count : 0), 0);
+
+/** Place qui reste dans un territoire à nous, colonnes en route comprises : au-delà de sa capacité, l'excédent fond. */
+export const roomIn = (s: GameState, b: Base): number => b.capacity * overtime(s.time) - b.troops - coming(s, b.owner, b.id);
+
+/** Ce que vaut un assaillant face aux défenseurs d'un territoire. */
+export const powerOn = (s: GameState, owner: OwnerId, to: Base): number => (s.attackMul[owner] ?? 1) / (s.defenseMul[to.owner] ?? 1);
+
+/** Marge d'un assaut décidé sans le joueur : il ne part que nettement gagnant. À 1,2 l'épée gagnait seule 31 % des batailles, à 1,5 : 21 %. */
+const SURE = 1.5;
+/** Troupes à envoyer depuis `from` pour prendre `to`, en comptant ce qui y poussera et ce qui y arrivera d'ici là. */
+export function toTake(s: GameState, owner: OwnerId, from: Base, to: Base): number {
+  const seconds = gap(from, to) / (SQUAD_SPEED * (s.speedMul[owner] ?? 1));
+  const growth = to.owner === NEUTRAL ? 0 : to.capacity * PRODUCTION_PER_CAPACITY * (s.productionMul[to.owner] ?? 1) * seconds;
+  return ((to.troops + growth + coming(s, to.owner, to.id)) * SURE) / powerOn(s, owner, to) + 2;
+}
+/** Part de la plus grosse garnison adverse voisine qu'un territoire garde chez lui quand il attaque de lui-même. */
+const HOME_GUARD = 0.4;
+/** Troupes qu'un territoire peut engager contre `target` sans s'offrir à ses autres voisins. */
+export function forceAgainst(s: GameState, owner: OwnerId, from: Base, target: number): number {
+  const others = s.links[from.id].map((n) => s.bases[n]).filter((n) => n.id !== target && n.owner !== owner && n.owner !== NEUTRAL);
+  return Math.max(0, Math.floor(from.troops - Math.max(1, HOME_GUARD * Math.max(0, ...others.map((n) => n.troops)))));
+}
+
 export interface Route {
   /** territoires à parcourir, sans le départ ; le dernier est la destination */
   path: number[];

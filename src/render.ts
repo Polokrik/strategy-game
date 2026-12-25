@@ -1,3 +1,4 @@
+import type { Role } from "./engine/auto";
 import { type Base, type GameState, NEUTRAL, PLAYER, type Point, type Squad } from "./engine/types";
 import { digitsWidth, drawDigits } from "./digits";
 import type { Fx } from "./fx";
@@ -109,16 +110,19 @@ export function plate(ctx: CanvasRenderingContext2D, x: number, y: number, w: nu
   ctx.fillRect(x + px, y + px, w - 2 * px, h - 2 * px);
 }
 
+/** Cartouche de la garnison : les pastilles se collent à ses côtés, pour ne pas couvrir les chiffres des voisins. */
+const DIGIT = 0.7;
+function garrisonBox(b: Base): { x: number; y: number; w: number; h: number } {
+  const w = Math.max(9, Math.ceil(digitsWidth(String(Math.floor(b.troops)), DIGIT) / PX) * PX + 4);
+  return { x: Math.round((b.x - w / 2) / PX) * PX, y: b.y + 3.5, w, h: b.owner === NEUTRAL ? 7.5 : 9 };
+}
+
 /** Garnison d'un territoire : son effectif, et une jauge qui devient dorée quand il est plein (il ne produit plus). */
 function drawGarrison(ctx: CanvasRenderingContext2D, b: Base): void {
   const t = tone(b.owner);
   const neutral = b.owner === NEUTRAL;
   const label = String(Math.floor(b.troops));
-  const px = 0.7;
-  const w = Math.max(9, Math.ceil(digitsWidth(label, px) / PX) * PX + 4);
-  const x = Math.round((b.x - w / 2) / PX) * PX;
-  const y = b.y + 3.5;
-  const h = neutral ? 7.5 : 9;
+  const { x, y, w, h } = garrisonBox(b);
   plate(ctx, x, y, w, h, neutral ? "#f6f1df" : t.dark, neutral ? "#4b5a3c" : INK);
   if (!neutral) {
     const full = b.troops >= b.capacity - 0.5;
@@ -128,24 +132,32 @@ function drawGarrison(ctx: CanvasRenderingContext2D, b: Base): void {
     ctx.fillStyle = full ? GOLD : t.fill;
     ctx.fillRect(x + 1, y + h - 1.75, Math.round((inner * Math.min(1, b.troops / b.capacity)) / PX) * PX, 1);
   }
-  drawDigits(ctx, label, b.x, y + 3.75, neutral ? "#39422f" : "#ffffff", px);
+  drawDigits(ctx, label, b.x, y + 3.75, neutral ? "#39422f" : "#ffffff", DIGIT);
 }
 
-/** Territoire coché pour les renforts automatiques. */
+/** Territoire du joueur en mode auto. */
 export interface AutoMark {
   id: number;
-  /** vrai : le territoire est coché ; faux : pastille vide à toucher pour le cocher */
-  flagged: boolean;
-  /** vrai : il envoie ses renforts (vert) ; faux : en attente au front (gris) */
+  /** null : pastille vide, à toucher pour le cocher */
+  role: Role | null;
+  /** faux : un renfort arrivé au front, qui n'a plus rien à faire (gris) */
   active: boolean;
 }
 
+/** Une épée levée, en pixels de badge : le territoire attaque de lui-même. */
+const SWORD = ["........##", ".......###", "......###.", ".....###..", "#...###...", "##.###....", ".####.....", "..###.....", ".##.##....", "##...#...."];
+/** Pastille à droite du compte : « + » s'il est libre, « » » s'il renforce le front (gris quand il y est), une épée s'il attaque. */
 function drawAutoBadge(ctx: CanvasRenderingContext2D, b: Base, m: AutoMark): void {
-  const x = Math.round((b.x + 7) / PX) * PX;
-  const y = Math.round((b.y - 13) / PX) * PX;
-  plate(ctx, x, y, 7, 7, !m.flagged ? "rgba(255,255,255,0.9)" : m.active ? "#3fb248" : "#9aa0b4", INK);
-  ctx.fillStyle = m.flagged ? "#fff" : INK;
-  if (!m.flagged) {
+  const box = garrisonBox(b);
+  const x = box.x + box.w - PX;
+  const y = Math.round((box.y + 1) / PX) * PX;
+  plate(ctx, x, y, 7, 7, !m.role ? "rgba(255,255,255,0.9)" : !m.active ? "#9aa0b4" : m.role === "assault" ? "#e07a1f" : "#3fb248", INK);
+  ctx.fillStyle = m.role ? "#fff" : INK;
+  if (m.role === "assault") {
+    SWORD.forEach((row, j) => [...row].forEach((c, i) => c === "#" && ctx.fillRect(x + 1 + i * PX, y + 1 + j * PX, PX, PX)));
+    return;
+  }
+  if (!m.role) {
     ctx.fillRect(x + 1.5, y + 3, 4, 1);
     ctx.fillRect(x + 3, y + 1.5, 1, 4);
     return;
@@ -323,6 +335,8 @@ function drawTrain(ctx: CanvasRenderingContext2D, pts: readonly Point[], color: 
 
 /** Un chemin tracé pendant la pause : assaut (doré) ou flux continu (turquoise). */
 export interface MarchLine {
+  /** territoire de départ */
+  from: number;
   points: Point[];
   loop: boolean;
 }
@@ -357,10 +371,10 @@ function drawMarch(ctx: CanvasRenderingContext2D, m: MarchLine, plan: boolean, t
 }
 
 /** Au départ d'un chemin, une croix : un toucher l'efface. */
-function drawMarchHandle(ctx: CanvasRenderingContext2D, m: MarchLine): void {
-  const [bx, by] = m.points[0];
-  const x = Math.round((bx - 14) / PX) * PX;
-  const y = Math.round((by - 13) / PX) * PX;
+function drawMarchHandle(ctx: CanvasRenderingContext2D, from: Base, m: MarchLine): void {
+  const box = garrisonBox(from);
+  const x = box.x - 7 + PX;
+  const y = Math.round((box.y + 1) / PX) * PX;
   plate(ctx, x, y, 7, 7, m.loop ? FLOW_COLOR : GOLD, INK);
   drawDigits(ctx, "x", x + 3.5, y + 3.5, INK, 0.5);
 }
@@ -440,12 +454,13 @@ export function drawBattle(ctx: CanvasRenderingContext2D, view: View, s: GameSta
   for (const m of [...marches, ...drafts]) drawMarch(ctx, m, plan, time);
   for (const p of previews) drawPreview(ctx, terrain, p, time);
   for (const a of actorsOf(ctx, s, fx, time)) a.draw();
-  for (const b of s.bases) drawGarrison(ctx, b);
+  // les pastilles d'abord : aucun compte n'est jamais caché
   for (const m of autoMarks) drawAutoBadge(ctx, s.bases[m.id], m);
+  if (plan) for (const m of marches) drawMarchHandle(ctx, s.bases[m.from], m);
+  for (const b of s.bases) drawGarrison(ctx, b);
   drawAlerts(ctx, s, time);
   drawSquadCounts(ctx, s);
   fx.draw(ctx);
-  if (plan) for (const m of marches) drawMarchHandle(ctx, m);
   for (const p of forecasts) drawForecast(ctx, s, p);
   for (const p of previews) drawForecast(ctx, s, p);
   ctx.restore();

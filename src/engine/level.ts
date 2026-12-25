@@ -11,7 +11,7 @@ export interface LevelDef {
   notion: string;
   /** `handicap` multiplie la production de l'IA : le réglage de difficulté de chaque chapitre (réglages de départ, à valider en jouant) */
   ais: { owner: OwnerId; personality: Personality; handicap?: number }[];
-  /** propose les renforts automatiques (introduits par le chapitre « Renforts ») */
+  /** propose le mode auto (introduit par le chapitre « Renforts ») */
   auto?: boolean;
   /** cases d'automatisation achetées en plus du ratio (campagne) */
   autoBonus?: number;
@@ -98,8 +98,8 @@ export const LEVELS: Lesson[] = [
   {
     title: { fr: "Tous ensemble", en: "All Together" },
     notion: {
-      fr: "Glisse sur plusieurs de tes territoires d'un seul geste : ils partent tous ensemble. Et « Renforts auto » pousse l'arrière vers le front à ta place.",
-      en: "Swipe across several of your territories in one move: they all march together. And “Auto-reinforce” pushes the rear to the front for you.",
+      fr: "Glisse sur plusieurs de tes territoires d'un seul geste : ils partent tous ensemble. Et en « Mode auto », l'arrière pousse vers le front à ta place.",
+      en: "Swipe across several of your territories in one move: they all march together. And in “Auto mode”, the rear pushes to the front for you.",
     },
     ais: [{ owner: 2, personality: OPPORTUNIST, handicap: 0.55 }],
     auto: true,

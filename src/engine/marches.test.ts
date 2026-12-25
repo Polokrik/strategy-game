@@ -74,6 +74,7 @@ describe("assaut", () => {
 describe("flux", () => {
   it("renvoie une colonne chaque fois que le départ s'est rempli", () => {
     const s = field(200);
+    s.bases[2].capacity = 200; // de la place à l'arrivée
     const list: March[] = [{ nodes: [0, 1, 2], loop: true, wait: 0 }];
     const before = s.bases[2].troops;
     run(s, list, 40);
@@ -96,5 +97,53 @@ describe("flux", () => {
     s.bases[1].owner = NEUTRAL;
     run(s, list, 0.1);
     expect(list).toHaveLength(0);
+  });
+});
+
+describe("un flux suit le front", () => {
+  const flow = (...nodes: number[]): March => ({ nodes, loop: true, wait: 0 });
+  /** file de `n` territoires dont les `mine` premiers sont au joueur, les autres à l'adversaire */
+  const row = (n: number, mine: number, foe = 4): GameState =>
+    createState(
+      Array.from({ length: n }, (_, i) => ({ x: i * 20, y: 0, owner: i < mine ? PLAYER : ENEMY, troops: i < mine ? 30 : foe, capacity: i < mine ? 45 : 10 })),
+      Array.from({ length: n - 1 }, (_, i): Edge => [i, i + 1]),
+    );
+
+  it("sa cible prise, il y rassemble les troupes sans attaquer plus loin", () => {
+    const s = row(5, 2, 4);
+    const list = [flow(0, 1, 2)];
+    run(s, list, 40);
+    expect(s.bases.map((b) => b.owner)).toEqual([PLAYER, PLAYER, PLAYER, ENEMY, ENEMY]);
+    // sa cible est petite (10) : une fois pleine, les colonnes attendent au départ au lieu d'y fondre
+    expect(s.bases[0].troops).toBeGreaterThan(40);
+  });
+
+  it("quand le front s'éloigne, il avance avec lui", () => {
+    const s = row(5, 2, 30);
+    const list = [flow(0, 1)];
+    run(s, list, 5);
+    expect(list[0].nodes).toEqual([0, 1]);
+    s.bases[2].owner = s.bases[3].owner = PLAYER; // le joueur prend la suite lui-même
+    run(s, list, 5);
+    expect(list[0].nodes).toEqual([0, 1, 2, 3]);
+  });
+
+  it("tracé vers l'arrière, il reste où le joueur l'a voulu", () => {
+    const s = row(5, 4, 30);
+    const list = [flow(0, 1)];
+    run(s, list, 10);
+    expect(list[0].nodes).toEqual([0, 1]);
+  });
+
+  it("s'il perd le terrain gagné, il recule d'une étape", () => {
+    const s = row(5, 2);
+    s.bases[3].troops = s.bases[3].capacity = 200;
+    const list = [flow(0, 1, 2)];
+    run(s, list, 20);
+    expect(list[0].nodes).toEqual([0, 1, 2]);
+    s.bases[2].owner = ENEMY;
+    s.bases[2].troops = 100;
+    run(s, list, 1);
+    expect(list[0].nodes).toEqual([0, 1]);
   });
 });

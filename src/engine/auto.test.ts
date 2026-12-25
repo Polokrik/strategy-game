@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { AUTO_RATIO, autoCap, autoStatus, makeAutoReinforce, suggestFlags } from "./auto";
+import { AUTO_RATIO, type AutoFlag, assaultCap, autoCap, autoStatus, makeAutoReinforce, suggestFlags, tapFlag } from "./auto";
 
 /** un tiers : un plafond assez large pour tester la mécanique sur de petites cartes */
 const THIRD = 1 / 3;
-import { createState } from "./sim";
+import { createState, step } from "./sim";
 import type { Edge } from "./types";
 import { NEUTRAL, PLAYER } from "./types";
 
 const ENEMY = 2;
+const guards = (...ids: number[]): AutoFlag[] => ids.map((id) => ({ id, role: "guard" }));
+const assaults = (...ids: number[]): AutoFlag[] => ids.map((id) => ({ id, role: "assault" }));
+const idsOf = (list: readonly AutoFlag[]): number[] => list.map((f) => f.id);
 /** n territoires alliés en file, puis un ennemi : seul le dernier allié est au front */
 const chain = (n: number, troops = 40) =>
   createState(
@@ -30,17 +33,17 @@ describe("plafond", () => {
 
   it("ne retient que les territoires cochés qui nous appartiennent, dans le plafond", () => {
     const s = chain(7); // 8 territoires, plafond 2 à un tiers
-    const st = autoStatus(s, PLAYER, [0, 1, 2], THIRD);
+    const st = autoStatus(s, PLAYER, guards(0, 1, 2), THIRD);
     expect(st.cap).toBe(2);
-    expect(st.flagged).toEqual([0, 1]);
+    expect(idsOf(st.flagged)).toEqual([0, 1]);
     s.bases[0].owner = ENEMY; // un coché est perdu
-    expect(autoStatus(s, PLAYER, [0, 1, 2], THIRD).flagged).toEqual([1, 2]);
+    expect(autoStatus(s, PLAYER, guards(0, 1, 2), THIRD).flagged.map((f) => f.id)).toEqual([1, 2]);
   });
 
   it("seuls les cochés de l'arrière envoient : le front reçoit", () => {
     const s = chain(6); // le front est le territoire 5
-    const st = autoStatus(s, PLAYER, [0, 5], THIRD);
-    expect(st.flagged).toEqual([0, 5]);
+    const st = autoStatus(s, PLAYER, guards(0, 5), THIRD);
+    expect(idsOf(st.flagged)).toEqual([0, 5]);
     expect(st.active).toEqual([0]);
   });
 
@@ -55,13 +58,107 @@ describe("plafond", () => {
       ],
       [[0, 1], [1, 2], [2, 3], [3, 4]],
     );
-    expect(suggestFlags(s, PLAYER, 0.4)).toEqual([1, 2]);
-    expect(suggestFlags(s, PLAYER, 0.1)).toEqual([1]); // un seul à 1/10
+    expect(idsOf(suggestFlags(s, PLAYER, 0.4))).toEqual([1, 2]);
+    expect(idsOf(suggestFlags(s, PLAYER, 0.1))).toEqual([1]); // un seul à 1/10
+  });
+});
+
+describe("rôles", () => {
+  it("les conquêtes donnent des cases : une de plus tous les 4 territoires au-delà de 4", () => {
+    expect([1, 4, 7, 8, 12, 16].map((held) => autoCap(12, AUTO_RATIO, 0, held))).toEqual([3, 3, 3, 4, 5, 6]);
+  });
+
+  it("toucher un territoire de l'arrière fait défiler renfort, assaut, libre", () => {
+    const s = chain(6);
+    const a = tapFlag(s, PLAYER, [], 0, THIRD)!;
+    expect(a).toEqual(guards(0));
+    const b = tapFlag(s, PLAYER, a, 0, THIRD)!;
+    expect(b).toEqual(assaults(0));
+    expect(tapFlag(s, PLAYER, b, 0, THIRD)).toEqual([]);
+  });
+  it("sans épée libre, un renfort de l'arrière redevient libre ; au front, on y déplace l'épée", () => {
+    const s = chain(6); // le front est le 5, une seule épée
+    expect(tapFlag(s, PLAYER, [...assaults(1), ...guards(0)], 0, THIRD)).toEqual(assaults(1));
+    expect(tapFlag(s, PLAYER, [...assaults(1), ...guards(0)], 5, THIRD)).toEqual([...guards(0), ...assaults(5)]);
+  });
+  it("refuse quand toutes les cases sont prises", () => {
+    expect(tapFlag(chain(6), PLAYER, guards(0, 1), 2, THIRD)).toBeNull();
+  });
+  it("une seule épée au début, une de plus pour un grand empire", () => {
+    expect([1, 3, 7, 8, 16].map(assaultCap)).toEqual([1, 1, 1, 2, 3]);
+    expect(autoStatus(chain(6), PLAYER, assaults(4, 5), THIRD).flagged).toEqual([...assaults(4), ...guards(5)]);
+  });
+  it("l'épée avance avec le front, et se regroupe entre deux assauts", () => {
+    const s = createState(
+      [
+        { x: 0, y: 0, owner: PLAYER, troops: 50, capacity: 60 },
+        { x: 20, y: 0, owner: ENEMY, troops: 5, capacity: 10 },
+        { x: 40, y: 0, owner: ENEMY, troops: 60, capacity: 60 },
+      ],
+      [[0, 1], [1, 2]],
+    );
+    let list = assaults(0);
+    const auto = makeAutoReinforce(PLAYER, () => 10, () => list, 1, 0, (from, to) => (list = list.map((f) => (f.id === from ? { ...f, id: to } : f))));
+    for (let i = 0; i < 60 * 5; i++) {
+      auto(s, 1 / 60);
+      step(s, 1 / 60);
+    }
+    expect(s.bases[1].owner).toBe(PLAYER);
+    expect(list).toEqual(assaults(1));
+  });
+
+  it("un territoire d'assaut attaque l'adversaire quand il est sûr de gagner, et attend sinon", () => {
+    const strong = chain(3, 50);
+    strong.bases[3].troops = 20;
+    makeAutoReinforce(PLAYER, () => 10, () => assaults(2), THIRD)(strong, 1);
+    expect(strong.squads.map((q) => q.path)).toEqual([[3]]);
+    while (strong.squads.length) step(strong, 1 / 60);
+    expect(strong.bases[3].owner).toBe(PLAYER);
+
+    const weak = chain(3, 30); // 30 contre 30 : trop juste
+    makeAutoReinforce(PLAYER, () => 10, () => assaults(2), THIRD)(weak, 1);
+    expect(weak.squads).toHaveLength(0);
+  });
+
+  /** 0 et 1 touchent la cible (2) ; 1 touche aussi une grosse garnison (3) */
+  const pincer = (threat: number) =>
+    createState(
+      [
+        { x: 0, y: 0, owner: PLAYER, troops: 24, capacity: 60 },
+        { x: 0, y: 20, owner: PLAYER, troops: 24, capacity: 60 },
+        { x: 20, y: 10, owner: ENEMY, troops: 24, capacity: 30 },
+        { x: 0, y: 40, owner: ENEMY, troops: threat, capacity: 60 },
+      ],
+      [[0, 1], [0, 2], [1, 2], [1, 3]],
+    );
+  it("deux territoires d'assaut additionnent leurs forces sur la même cible", () => {
+    const s = pincer(4);
+    makeAutoReinforce(PLAYER, () => 10, () => assaults(0), 1)(s, 1);
+    expect(s.squads).toHaveLength(0); // seul, il ne suffit pas
+    makeAutoReinforce(PLAYER, () => 10, () => assaults(0, 1), 1, 4)(s, 1);
+    // la petite garnison du 3 tombe d'abord ; à deux, la grosse aurait été prise aussi
+    expect(s.squads.map((q) => q.path[0])).toContain(3);
+    const t = pincer(4);
+    t.bases[3].owner = PLAYER;
+    makeAutoReinforce(PLAYER, () => 10, () => assaults(0, 1), 1, 4)(t, 1);
+    expect(t.squads.map((q) => q.path)).toEqual([[2], [2]]);
+  });
+  it("il garde de quoi tenir face à ses autres voisins", () => {
+    const s = pincer(50);
+    makeAutoReinforce(PLAYER, () => 10, () => assaults(0, 1), 1, 4)(s, 1);
+    expect(s.squads).toHaveLength(0);
+  });
+
+  it("à l'arrière, un territoire d'assaut renforce comme les autres", () => {
+    const s = chain(3, 4);
+    s.bases[0].troops = 25;
+    makeAutoReinforce(PLAYER, () => 20, () => assaults(0), THIRD)(s, 1);
+    expect(s.squads.map((q) => q.path)).toEqual([[1, 2]]);
   });
 });
 
 describe("renforts automatiques", () => {
-  const flags = (...ids: number[]) => () => ids;
+  const flags = (...ids: number[]) => () => guards(...ids);
 
   it("envoie l'arrière coché vers le front une fois le seuil atteint, sans perte", () => {
     const s = chain(3, 4); // plafond 1
@@ -152,7 +249,7 @@ describe("renforts automatiques", () => {
     });
     it("si le village est trop fort, il renforce le front face à l'adversaire", () => {
       const s = mixed(28);
-      expect(autoStatus(s, PLAYER, [0], THIRD).active).toEqual([0]);
+      expect(autoStatus(s, PLAYER, guards(0), THIRD).active).toEqual([0]);
       makeAutoReinforce(PLAYER, () => 10, flags(0), THIRD)(s, 1);
       expect(s.squads.map((q) => q.path)).toEqual([[1, 2]]);
     });

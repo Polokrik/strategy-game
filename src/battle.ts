@@ -1,5 +1,5 @@
 import { sfx } from "./audio";
-import { AUTO_THRESHOLDS, autoStatus, makeAutoReinforce, suggestFlags } from "./engine/auto";
+import { AUTO_THRESHOLDS, type AutoFlag, autoStatus, makeAutoReinforce, suggestFlags, tapFlag } from "./engine/auto";
 import { type LevelDef, makeLevelAis } from "./engine/level";
 import { orient } from "./engine/orient";
 import { MAX_FLOWS, type March, makeMarches, marchForce, syncMarches, traceMarch } from "./engine/marches";
@@ -65,6 +65,7 @@ const KEY_SPEED = "conquete.vitesse";
 /** Pauses stratégiques par bataille. Une pause où l'on ne trace rien ne compte pas : regarder, répondre au téléphone ou se retirer reste libre. */
 export const MAX_PLANS = 3;
 const KEY_PLAN = "conquete.plan"; // le joueur a déjà tracé un chemin
+const KEY_ROLES = "conquete.roles"; // il a déjà lu ce que font le renfort et l'assaut
 
 interface Drag {
   sources: number[];
@@ -80,8 +81,12 @@ export function createBattle(host: BattleHost) {
   let autoOn = false;
   let autoThreshold = Number(store(KEY_AUTO) ?? 0);
   if (!(AUTO_THRESHOLDS as readonly number[]).includes(autoThreshold)) autoThreshold = 0;
-  /** territoires cochés pour les renforts, dans l'ordre */
-  let autoFlags: number[] = [];
+  /** territoires cochés et leur rôle, dans l'ordre */
+  let autoFlags: AutoFlag[] = [];
+  /** cases du moment, pour annoncer celles que donnent les conquêtes */
+  let slots = 0;
+  /** rôles que le joueur a déjà croisés : chacun s'explique en une phrase, les premières fois */
+  const met = new Set((store(KEY_ROLES) ?? "").split(",").filter(Boolean));
   let speed = Number(store(KEY_SPEED)) === 2 ? 2 : 1;
   let paused = false;
   /** chemins tracés pendant la pause ; les flux y restent, les assauts en sortent en partant */
@@ -110,8 +115,11 @@ export function createBattle(host: BattleHost) {
     state = r.def.build();
     ais = makeLevelAis(r.def);
     autoFlags = [];
+    slots = 0;
     autoOn = false;
-    auto = r.def.auto ? makeAutoReinforce(PLAYER, () => (autoOn ? autoThreshold : 0), () => autoFlags, undefined, r.def.autoBonus) : null;
+    auto = r.def.auto ? makeAutoReinforce(PLAYER, () => (autoOn ? autoThreshold : 0), () => autoFlags, undefined, r.def.autoBonus, (from, to) => {
+      autoFlags = autoFlags.filter((f) => f.id !== to).map((f) => (f.id === from ? { id: to, role: f.role } : f));
+    }) : null;
     marches.length = 0;
     march = makeMarches(PLAYER, marches);
     looping = false;
@@ -384,7 +392,16 @@ export function createBattle(host: BattleHost) {
     let marks: AutoMark[] = [];
     if (auto && autoOn && !outro) {
       const st = autoStatus(s, PLAYER, autoFlags, undefined, req?.def.autoBonus);
-      marks = s.bases.filter((b) => b.owner === PLAYER).map((b) => ({ id: b.id, flagged: st.flagged.includes(b.id), active: st.active.includes(b.id) }));
+      marks = s.bases.filter((b) => b.owner === PLAYER).map((b) => ({ id: b.id, role: st.flagged.find((f) => f.id === b.id)?.role ?? null, active: st.active.includes(b.id) }));
+      // les conquêtes donnent des cases : on le dit, sinon personne ne le remarque
+      if (slots && st.cap > slots) {
+        toast(t("game.slotUp", { n: st.cap }));
+        const e = $("auto-count");
+        e.classList.remove("pop");
+        void e.offsetWidth; // relance l'animation
+        e.classList.add("pop");
+      }
+      slots = st.cap;
       const count = $("auto-count");
       const text = t("game.slots", { have: st.flagged.length, cap: st.cap });
       if (count.textContent !== text) count.textContent = text;
@@ -392,7 +409,7 @@ export function createBattle(host: BattleHost) {
     }
     const guide = guideDrag(s, now);
     const shown = [...drags.values(), ...(guide ? [guide.drag] : [])];
-    const line = (m: March): MarchLine => ({ points: m.nodes.map((id): Point => [s.bases[id].x, s.bases[id].y]), loop: m.loop });
+    const line = (m: March): MarchLine => ({ from: m.nodes[0], points: m.nodes.map((id): Point => [s.bases[id].x, s.bases[id].y]), loop: m.loop });
     drawBattle(ctx, view, s, fx, now, {
       previews: shown.map((d) => (paused ? marchPreview(s, d) : previewOf(s, d))),
       autoMarks: marks,
@@ -577,17 +594,24 @@ export function createBattle(host: BattleHost) {
 
   function toggleFlag(id: number): void {
     if (!state) return;
-    const st = autoStatus(state, PLAYER, autoFlags, undefined, req?.def.autoBonus);
-    if (autoFlags.includes(id)) autoFlags = autoFlags.filter((f) => f !== id);
-    else if (st.flagged.length < st.cap) autoFlags = [...st.flagged, id];
-    else {
+    const next = tapFlag(state, PLAYER, autoFlags, id, undefined, req?.def.autoBonus);
+    if (!next) {
       const e = $("auto-count");
       e.classList.remove("shake");
       void e.offsetWidth; // relance l'animation
       e.classList.add("shake");
       return;
     }
+    autoFlags = next;
     sfx("click");
+    const role = next.find((f) => f.id === id)?.role;
+    if (role) explain(role);
+  }
+  function explain(what: "guard" | "assault" | "on"): void {
+    if (met.has(what)) return;
+    met.add(what);
+    store(KEY_ROLES, [...met].join());
+    toast(t(`game.role.${what}`));
   }
 
   /** Active ou coupe les renforts : à l'activation, les meilleurs territoires de l'arrière sont cochés d'office. */
@@ -596,6 +620,7 @@ export function createBattle(host: BattleHost) {
     if (autoOn) {
       if (autoThreshold === 0) autoThreshold = 20;
       if (state && autoFlags.length === 0) autoFlags = suggestFlags(state, PLAYER, undefined, req?.def.autoBonus);
+      explain("on");
     }
     renderDock();
     host.layout(); // le bandeau change de taille

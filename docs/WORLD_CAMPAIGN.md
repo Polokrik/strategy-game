@@ -79,7 +79,8 @@ Un rang coûte `8 + 6 × rang` points de savoir. Les communautés locales gagnen
 - `diplomacy.ts` : `propose`, `refusalOf`, `gift`, `breakPact`, `answer`, `supportOf`, `diplomacyTurn`.
 - `rules.ts` : `newWorld`, `winChance`, `march`, `setFlow`, `plannedMoves`, `split`, `playerAttack`, `endTurn`, `serialize` / `deserialize`.
 - `battle.ts` : `BattleContext` (deux forces, une taille de terrain) → `LevelDef` du moteur. Le moteur ne connaît ni date ni société.
-- `render.ts` : la carte, en deux calques gardés en mémoire (le sol de tout le théâtre à la taille du pixel art ; les repères à la taille de l'écran, dessinés sans calque pendant un zoom). Ils ne sont repeints que si la partie change (`version`), et quelques fois par seconde pour les vagues et les drapeaux. Tout nouvel élément fixe va dans un calque, jamais dans la partie dessinée à chaque image.
+- `render.ts` : la carte, en planches empilées dans `#world-map` (mer, sol, planisphère, repères, dessus), chacune un canvas que le navigateur déplace par `transform`. Une planche n'est repeinte que si sa clé change : partie (`version`), palier de grossissement, battement des vagues. Tout nouvel élément fixe va sur une planche existante ; ce qui bouge tout seul va sur celle du dessus, retirée quand elle est vide.
+- `atlas.ts` : le planisphère politique montré vu de loin, à la place du sol.
 - `markers.ts` : le repère d'une région (compte, maison, nom) : sa taille, sa place à chaque palier de grossissement, son dessin. `tones.ts` : la couleur des peuples et des accords.
 - `screen.ts` : l'écran, branché au jeu par `WorldHost` (`battle`, `mode`, `layout`, `area`).
 - Sauvegardes : `conquete.monde.entier` (monde) et `conquete.monde` (Europe, clé d'origine), `version: 4`. Les versions 1 à 3 sont converties. De la 3 à la 4 : l'outillage est remboursé en points de savoir, et chaque région nouvelle revient au peuple qui tenait la région connue la plus proche. Toute autre version est refusée.

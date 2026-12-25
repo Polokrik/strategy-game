@@ -12,7 +12,8 @@ import { $, type ResultSpec, ask, btn, chip, el, fmtTime, label, segmented, toas
 import { battleFor, contextOf, defenseContext } from "./battle";
 import { AGES, START_YEAR, ageAt, formatYear, stepAt, turnsBetween } from "./calendar";
 import { GIFT, MAX_PACTS, TRUCE_TURNS, answer, bond, bound, breakPact, canTalk, gift, moodOf, pactsOf, propose, refusalOf, supportOf, touching } from "./diplomacy";
-import { PULSE_TIME, type WorldOrder, type WorldPulse, WORLD_MARGIN, drawWorld, regionAt, sizeOfTheatre, wakeWorld } from "./render";
+import { DETAIL_TROOPS, stepOf } from "./markers";
+import { PULSE_TIME, type WorldOrder, type WorldPulse, WORLD_MARGIN, drawWorld, regionAt, sizeOfTheatre, warmWorld } from "./render";
 import { toneOf } from "./tones";
 import {
   FOOT_DEFENSE,
@@ -144,8 +145,11 @@ export function createWorldScreen(host: WorldHost) {
   /** change dès que la partie a pu changer : la carte ne refait ses calques et ses calculs qu'à ce moment-là */
   let version = 0;
   let reach: { version: number; targets: RegionId[]; lesson: [RegionId, RegionId] | null } = { version: -1, targets: [], lesson: null };
-  /** grossissement visé par les boutons + et − : la vue y va en douceur */
+  /** grossissement visé par les boutons + et −, et point où aller s'il y en a un : la vue y va en douceur */
   let glide: number | null = null;
+  let flight: { x: number; y: number } | null = null;
+  /** point de l'écran qui ne bouge pas pendant la glissade : celui du geste */
+  let pivot: { x: number; y: number } | null = null;
   /** dernier coup de molette, en secondes : tant qu'elle tourne, la carte est en mouvement */
   let wheeled = -9;
 
@@ -160,7 +164,7 @@ export function createWorldScreen(host: WorldHost) {
   function auto(): number {
     const a = host.area();
     // au choix du départ on montre toute la hauteur du monde ; en jeu, des régions assez grandes pour le doigt
-    return picking ? Math.min(ZOOM_PLAY, a.h / sizeOfTheatre(map()).h) : Math.min(ZOOM_PLAY, a.w / SPAN);
+    return picking ? Math.min(ZOOM_PLAY, a.h / sizeOfTheatre(map()).h) : Math.min(ZOOM_PLAY, stepOf(a.w / SPAN));
   }
   const scaleNow = (): number => Math.min(ZOOM_MAX, Math.max(fit(), zoom ?? auto()));
   /** La vue de base (carte entière) transformée par le zoom et le déplacement du joueur, sans jamais sortir de la carte. */
@@ -717,7 +721,7 @@ export function createWorldScreen(host: WorldHost) {
     world = worlds[theatre] = newWorld(pick);
     picking = false;
     selected = aim = order = null;
-    zoom = glide = null;
+    zoom = glide = flight = null;
     lookAt(pick);
     sfx("build");
     save();
@@ -729,9 +733,15 @@ export function createWorldScreen(host: WorldHost) {
     sent = Number((e.target as HTMLInputElement).value);
     render();
   });
-  const slide = (by: number): void => void (glide = Math.min(ZOOM_MAX, Math.max(fit(), (glide ?? scaleNow()) * by)));
-  $("world-plus").addEventListener("click", () => slide(1.35));
-  $("world-minus").addEventListener("click", () => slide(1 / 1.35));
+  /** Les boutons vont d'un niveau de lecture au suivant : la planète, le continent, la région, puis de tout près. */
+  function slide(way: 1 | -1): void {
+    const from = glide ?? scaleNow();
+    const stops = [fit(), stepOf(4.4), stepOf(Math.max(7, auto())), stepOf(12), ZOOM_MAX].filter((z) => z >= fit()).sort((a, b) => way * (a - b));
+    glide = stops.find((z) => way * (z - from) > from * 0.08) ?? stops[stops.length - 1];
+    flight = pivot = null;
+  }
+  $("world-plus").addEventListener("click", () => slide(1));
+  $("world-minus").addEventListener("click", () => slide(-1));
   $("world-back").addEventListener("click", () => host.mode("menu"));
   $("world-lore").addEventListener("click", () => {
     if (!world || picking) return;
@@ -753,13 +763,22 @@ export function createWorldScreen(host: WorldHost) {
     picking = fresh || !saved();
     pick = selected = aim = order = trail = null;
     pulses = [];
-    zoom = glide = null;
+    zoom = glide = flight = null;
     const w = world;
     // au choix du départ, on ouvre sur l'Ancien Monde ; ensuite, sur la région la plus forte du joueur
     if (picking) center = { x: map().width * 0.56, y: map().height / 2 };
     else if (w) lookAt([...regionsOf(w, w.player)].sort((a, b) => w.troops[b] - w.troops[a])[0]);
     host.mode("world");
     refresh();
+  }
+
+  /** Vu de la planète, une région est trop petite pour le doigt : la toucher y emmène. */
+  const distant = (): boolean => !picking && scaleNow() < DETAIL_TROOPS;
+  function flyTo(id: RegionId): void {
+    glide = stepOf(Math.max(7, auto()));
+    pivot = null;
+    flight = { x: REGIONS[id].x + WORLD_MARGIN, y: REGIONS[id].y + WORLD_MARGIN };
+    sfx("click");
   }
 
   function select(id: RegionId | null): void {
@@ -816,6 +835,23 @@ export function createWorldScreen(host: WorldHost) {
     return to && spareOf(w, from) > 0 ? [from, to] : null;
   }
 
+  /** Ce que la région choisie peut attaquer ce tour : cerner toutes les cibles de l'empire à la fois ne dirait rien. */
+  const targetsFrom = (w: WorldState, from: RegionId | null): RegionId[] =>
+    from && w.owner[from] === w.player && spareOf(w, from) > 0 ? targetsOf(w, w.player).filter((id) => REGIONS[from].neighbors.includes(id)) : [];
+
+  /** Durée des images pendant les gestes : seul l'appareil du joueur peut dire si la carte est fluide chez lui. */
+  const pace = { n: 0, time: 0, worst: 0, was: false };
+  let resting = false;
+  function clock(dt: number, moving: boolean): void {
+    // un onglet qui revient ou un geste qui commence ne disent rien de la fluidité
+    if (moving && pace.was && dt > 0 && dt < 0.5) {
+      pace.n++;
+      pace.time += dt;
+      pace.worst = Math.max(pace.worst, dt);
+    }
+    pace.was = moving;
+  }
+
   /** Près du bord, la carte défile toute seule pendant un ordre : on peut viser plus loin que l'écran. */
   function drift(dt: number): void {
     const f = [...fingers.values()][0];
@@ -855,16 +891,24 @@ export function createWorldScreen(host: WorldHost) {
     relabel(): void {
       if (picking || world) render();
     },
-    draw(ctx: CanvasRenderingContext2D, view: View, time: number, preview: boolean): void {
-      const dt = Math.min(0.1, time - now);
+    /** Prépare la carte du théâtre en cours avant qu'on l'ouvre. */
+    warm: () => warmWorld(map()),
+    /** Fluidité des gestes mesurée sur cet appareil depuis l'ouverture, ou null tant que la carte n'a pas assez bougé. */
+    pace: () => (pace.n < 30 ? null : { n: Math.round(pace.n / pace.time), worst: Math.round(pace.worst * 1000) }),
+    /** Rien ne bouge que les vagues : la boucle d'affichage peut dormir entre deux battements. */
+    calm: () => resting,
+    draw(view: View, time: number, preview: boolean): void {
+      const raw = time - now;
+      const dt = Math.min(0.1, raw);
       now = time;
       base = view;
       const gliding = glide !== null && !preview;
       if (glide !== null) {
         const next = scaleNow() + (glide - scaleNow()) * Math.min(1, dt * 14);
         const there = Math.abs(next / glide - 1) < 0.004;
-        setZoom(there ? glide : next);
-        if (there) glide = null;
+        setZoom(there ? glide : next, pivot?.x, pivot?.y);
+        if (flight) center = { x: center.x + (flight.x - center.x) * (there ? 1 : Math.min(1, dt * 16)), y: center.y + (flight.y - center.y) * (there ? 1 : Math.min(1, dt * 16)) };
+        if (there) glide = flight = null;
       }
       pulses = pulses.filter((p) => time - p.start < PULSE_TIME);
       const w = preview ? world : picking ? null : world;
@@ -872,8 +916,11 @@ export function createWorldScreen(host: WorldHost) {
       if (playing) drift(dt);
       const free = playing && !w.raids.length && !w.offers.length;
       const plan = free ? draft() : null;
-      if (free && reach.version !== version) reach = { version, targets: targetsOf(w, w.player).filter((id) => muster(w, sourcesFor(w, w.player, id)) > 0), lesson: taught ? null : lesson(w) };
-      drawWorld(ctx, preview ? base : viewOf(), map(), w, {
+      if (free && reach.version !== version) reach = { version, targets: targetsFrom(w, aim ?? selected), lesson: taught ? null : lesson(w) };
+      const moving = !preview && (gliding || (fingers.size > 0 && gesture.moved) || time - wheeled < 0.15);
+      if (!preview) clock(raw, moving);
+      resting = !moving && fingers.size === 0 && !pulses.length && time - grown.start > 2 && !(free && !taught) && !w?.raids.length;
+      drawWorld(preview ? base : viewOf(), map(), w, {
         selected: preview ? null : picking ? pick : (aim ?? selected),
         attackable: free && !plan ? reach.targets : [],
         raid: playing ? (w.raids[0] ?? null) : null,
@@ -884,18 +931,17 @@ export function createWorldScreen(host: WorldHost) {
         lesson: free && !taught && !plan && !selected ? reach.lesson : null,
         time,
         version,
-        moving: !preview && (gliding || (fingers.size > 0 && gesture.moved) || time - wheeled < 0.15),
+        moving,
         preview,
       });
     },
-    wake: wakeWorld,
     down(e: PointerEvent): void {
-      glide = null;
+      glide = flight = null;
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (fingers.size === 1) {
         gesture = { moved: false, spread: 0, zoom: scaleNow(), x: e.clientX, y: e.clientY };
         const w = world;
-        const id = live() && w && !w.raids.length && !w.offers.length && e.button === 0 ? regionUnder(e.clientX, e.clientY) : null;
+        const id = live() && w && !w.raids.length && !w.offers.length && e.button === 0 && !distant() ? regionUnder(e.clientX, e.clientY) : null;
         trail = id && w!.owner[id] === w!.player && spareOf(w!, id) > 0 ? [id] : null;
       } else if (fingers.size === 2) {
         trail = null;
@@ -938,7 +984,7 @@ export function createWorldScreen(host: WorldHost) {
       const path = trail;
       trail = null;
       const id = regionUnder(e.clientX, e.clientY);
-      if (!gesture.moved) return select(id);
+      if (!gesture.moved) return id && distant() ? flyTo(id) : select(id);
       if (!path || !id || !path.some((k) => k !== id)) return;
       prepare(path, id);
       refresh();
@@ -949,8 +995,10 @@ export function createWorldScreen(host: WorldHost) {
     },
     wheel(e: WheelEvent): void {
       wheeled = now;
-      glide = null;
-      setZoom(scaleNow() * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX, e.clientY);
+      // un cran de molette = un palier de taille des repères, sous le curseur
+      glide = Math.min(ZOOM_MAX, Math.max(fit(), stepOf((glide ?? scaleNow()) * 2 ** (e.deltaY < 0 ? 1 / 8 : -1 / 8))));
+      pivot = { x: e.clientX, y: e.clientY };
+      flight = null;
     },
   };
 }

@@ -314,3 +314,26 @@ Trois parties par ligne : c'est un ordre de grandeur. Le bot ne balaie pas et ne
 - **La règle.** Maison, compte et nom forment un repère dont la taille, en pixels d'écran, dépend d'une seule valeur (`dotAt`). Il grossit par petits paliers quand on zoome ; la maison rapetisse un peu plus vite que le compte quand on s'éloigne.
 - **La place décide, pas un seuil.** À chaque palier, on pose d'abord les comptes (le joueur, puis ses voisines, puis les autres), ensuite les maisons qui ne couvrent aucun compte, ensuite les noms, sur une ou deux lignes, qui ne couvrent rien et tiennent dans leur région.
 - **Limite.** À zoom moyen, certaines régions serrées n'ont que leur compte. La région choisie montre toujours son compte et son nom.
+
+### Trois niveaux de lecture et des planches légères (retour du 25 déc. 2026 : « toujours du lag et un peu pâté »)
+
+- **Cause du lag.** Pas le poids : 140 Ko compressés, menu prêt en moins d'une seconde. Le jeu recopiait tout l'écran à chaque image. La carte est maintenant faite de planches empilées dans `#world-map` : le navigateur les déplace et les étire lui-même, le jeu ne les repeint que si leur contenu change.
+- **Mesuré** (ordinateur, écran 390×780 simulé, travail du processeur par seconde) : au repos 195 → 75 ms, en glissant 390 → 330 ms, en pinçant 465 → 335 ms. L'ouverture de l'onglet Monde figeait l'écran 1 s sur un téléphone lent simulé, contre 0,1 s : la carte se fabrique pendant que le menu est affiché.
+- **Trois niveaux.** La planète : un aplat et un total par peuple (`atlas.ts`), sans régions ni décor. Le continent : les comptes du joueur et de ses voisins, un château par peuple. La région : maisons, décor, puis noms et comptes lointains. Les boutons + et − vont d'un niveau au suivant ; toucher une région depuis la planète y emmène.
+- **Fluidité réelle.** Les réglages affichent les images par seconde mesurées pendant les gestes : seul l'appareil du joueur peut donner ce chiffre.
+
+## Mode auto : renfort, assaut, et des flux qui suivent le front (retour du 25 déc. 2026)
+
+- **Les cases grandissent avec l'empire** : un quart de la carte, plus les cases achetées, plus une tous les 4 territoires tenus au-delà de 4.
+- **Deux rôles.** Toucher un territoire fait défiler renfort (»), assaut (épée), libre. Un territoire d'assaut attaque de lui-même quand il est nettement gagnant (marge 1,5), additionne ses forces avec les autres épées, garde de quoi tenir chez lui, puis se regroupe 10 s. L'épée avance avec le front. Il y en a une, et une de plus toutes les 8 cases.
+- **Les flux font la logistique.** Cible prise, ils y rassemblent les troupes et avancent avec le front ; terrain perdu, ils reculent d'une étape. Ils n'attaquent rien que le joueur n'ait désigné.
+- **Plus de troupes perdues.** Un renfort ou un flux n'envoie plus rien vers un territoire plein, où l'excédent fondait.
+
+| 8 niveaux, 48 batailles par case, marge ±12 | Avant | Après |
+|---|---|---|
+| Joueur lent + renforts | 77 % | 85 % |
+| Joueur lent + renforts + une épée | — | 92 % |
+| Joueur lent + trois flux | 31 % | 54 % |
+| **Aucun ordre**, renforts + une épée | 0 % | 21 % |
+
+**Écarté après mesure** : la moitié des cases en assaut gagnait 83 % des batailles sans un seul ordre, et des flux qui attaquent d'eux-mêmes 73 %. Le jeu se jouait tout seul. Toute nouvelle automatisation doit passer ce test « aucun ordre » et rester vers 20 %.

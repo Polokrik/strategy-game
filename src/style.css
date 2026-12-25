@@ -33,6 +33,41 @@ body {
   height: 100%;
   touch-action: none;
 }
+/* la carte du Monde : des planches que le navigateur déplace et étire lui-même, sans les repeindre */
+#world-map {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  contain: strict;
+  background: var(--sea-base);
+  touch-action: none;
+}
+#world-map canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  pointer-events: none;
+}
+#world-map .sheet-sea,
+#world-map .sheet-land,
+#world-map .sheet-far {
+  image-rendering: pixelated;
+}
+#world-map .off {
+  visibility: hidden;
+}
+/* le planisphère se fond sur le sol, qui ne s'éteint qu'ensuite */
+#world-map .sheet-far {
+  transition: opacity 0.18s, visibility 0.18s;
+}
+#world-map .sheet-far.off {
+  opacity: 0;
+}
+#world-map .sheet-land.off {
+  transition: visibility 0s 0.18s;
+}
 [hidden] {
   display: none !important;
 }
@@ -459,6 +494,15 @@ h2 {
 }
 #auto-count.shake {
   animation: shake 0.3s;
+}
+#auto-count.pop {
+  animation: slot-pop 0.6s;
+}
+@keyframes slot-pop {
+  30% {
+    transform: scale(1.35);
+    color: var(--green-600);
+  }
 }
 @keyframes shake {
   25% {
